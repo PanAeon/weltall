@@ -304,7 +304,7 @@ where
     res
 }
 
-actions!(weltall, [GoBack, GoInto, GoUp, GoDown]);
+actions!(weltall, [GoBack, GoInto, GoUp, GoDown, Halp]);
 
 fn main() {
     gpui_kit::application()
@@ -331,6 +331,7 @@ fn main() {
                 KeyBinding::new("j", GoDown, None),
                 KeyBinding::new("k", GoUp, None),
                 KeyBinding::new("l", GoInto, None),
+                KeyBinding::new("?", Halp, None),
             ]);
 
             let current_directory = std::env::current_dir().expect("in a directory");
