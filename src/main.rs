@@ -86,26 +86,26 @@ impl Render for Weltall {
             .on_action(cx.listener(|this, _: &GoDown, window, cx| {
                 this.file_list.update(cx, |state, cx| {
                     let num_items = state.delegate().items.len();
-                    if let Some(idx) = state.selected_index() {
+                    if let Some(idx) = state.right_clicked_index() {
                         let idx = idx.row((num_items - 1).min(idx.row + 1));
-                        state.set_selected_index(Some(idx), window, cx);
+                        state.set_right_clicked_index(Some(idx), window, cx);
                     } else {
                         let idx = base::IndexPath {
                             section: 0,
                             row: 0,
                             column: 0,
                         };
-                        state.set_selected_index(Some(idx), window, cx);
+                        state.set_right_clicked_index(Some(idx), window, cx);
                     }
                     cx.notify();
                 });
             }))
             .on_action(cx.listener(|this, _: &GoUp, window, cx| {
                 this.file_list.update(cx, |state, cx| {
-                    if let Some(idx) = state.selected_index() {
+                    if let Some(idx) = state.right_clicked_index() {
                         if idx.row > 0 {
                             let idx = idx.row(idx.row - 1);
-                            state.set_selected_index(Some(idx), window, cx);
+                            state.set_right_clicked_index(Some(idx), window, cx);
                         }
                     } else {
                         let idx = base::IndexPath {
@@ -113,7 +113,7 @@ impl Render for Weltall {
                             row: 0,
                             column: 0,
                         };
-                        state.set_selected_index(Some(idx), window, cx);
+                        state.set_right_clicked_index(Some(idx), window, cx);
                     }
                     cx.notify();
                 });
@@ -124,7 +124,7 @@ impl Render for Weltall {
 
                 let maybe_dir = this.file_list.read_with(cx, |state, _| {
                     state
-                        .selected_index()
+                        .right_clicked_index()
                         .map(|idx| state.delegate().items[idx.row].clone())
                         .filter(|x| x.is_dir)
                 });
@@ -349,7 +349,7 @@ fn main() {
                     items: get_file_items(&current_directory),
                     selected_index: None,
                 };
-                let fl_state = cx.new(|cx| ListState::new(fl_delegate, window, cx));
+                let fl_state = cx.new(|cx| ListState::new(fl_delegate, window, cx).multiple(true));
                 let view = cx.new(|_| Weltall {
                     current_directory,
                     show_parent: true,

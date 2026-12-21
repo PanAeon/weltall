@@ -1,4 +1,6 @@
-use gpui_kit::base::h_flex;
+use std::rc::Rc;
+
+use gpui_kit::base::{Selectable, h_flex};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{IconName, Sizable};
 use gpui_kit::component::{
@@ -17,6 +19,36 @@ pub struct FileItem {
     pub size: u64,
     pub mod_date: i64, //DateTime
 }
+#[derive(IntoElement)]
+struct FileListItem {
+    base: ListItem,
+    company: Rc<FileItem>,
+    selected: bool,
+}
+
+impl Selectable for FileListItem {
+    fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self.base = self.base.selected(selected);
+        self
+    }
+
+    fn selected_neighbors(mut self, previous: bool, next: bool) -> Self {
+        self.base = self.base.selected_neighbors(previous, next);
+        self
+    }
+
+    fn is_selected(&self) -> bool {
+        self.selected
+    }
+}
+
+impl RenderOnce for FileListItem {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        self.base
+    }
+}
+
 
 pub struct FileListDelegate {
     pub items: Vec<FileItem>,
