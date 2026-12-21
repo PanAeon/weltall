@@ -1,0 +1,123 @@
+use gpui_kit::base::h_flex;
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::{IconName, Sizable};
+use gpui_kit::component::{
+    IndexPath,
+    list::{List, ListDelegate, ListItem, ListState},
+};
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+
+use jiff::{tz::TimeZone, Timestamp};
+
+#[derive(Clone)]
+pub struct FileItem {
+    pub name: String,
+    pub is_dir: bool,
+    pub size: u64,
+    pub mod_date: i64, //DateTime
+}
+
+pub struct FileListDelegate {
+    pub items: Vec<FileItem>,
+    pub selected_index: Option<IndexPath>,
+}
+
+impl FileListDelegate {
+    fn render_file_size(item: &FileItem) -> String {
+        let size = item.size;
+
+        Self::format_bytes(size)
+    }
+    fn render_file_datetime(item: &FileItem) -> String {
+        let ts = Timestamp::new(item.mod_date, 0).expect("ok");
+        let zdt = ts.to_zoned_datetime(TimeZone::system());
+        format!("{}", zdt.strftime("%Y-%m-%d %H:%M:%S"))
+    }
+    fn format_bytes(bytes: u64) -> String {
+        const UNITS: &[&str] = &["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
+        if bytes == 0 {
+            return "0 B".to_string();
+        }
+
+        let mut size = bytes as f64;
+        let mut unit_idx = 0;
+
+        while size >= 1024.0 && unit_idx < UNITS.len() - 1 {
+            size /= 1024.0;
+            unit_idx += 1;
+        }
+
+        if unit_idx == 0 {
+            format!("{} {}", bytes, UNITS[0])
+        } else {
+            format!("{:.2} {}", size, UNITS[unit_idx])
+        }
+    }
+}
+
+impl ListDelegate for FileListDelegate {
+    type Item = ListItem;
+
+    fn items_count(&self, _section: usize, _cx: &App) -> usize {
+        self.items.len()
+    }
+
+    fn render_item(
+        &mut self,
+        ix: IndexPath,
+        _window: &mut Window,
+        _cx: &mut Context<'_, ListState<Self>>,
+    ) -> Option<Self::Item> {
+        let item = self.items.get(ix.row)?;
+        let icon = if item.is_dir {
+            IconName::Folder
+        } else {
+            IconName::File
+        };
+        Some(
+            ListItem::new(ix).child(
+                h_flex()
+                    .w_full()
+                    .justify_between()
+                    .items_center()
+                    .gap_2()
+                    .text_sm()
+                    .child(
+                        h_flex()
+                            .child(icon)
+                            .gap_2()
+                            .max_w(px(450.))
+                            .overflow_x_hidden()
+                            .flex_nowrap()
+                            .child(item.name.clone()),
+                    )
+                    .when(!item.is_dir, |this| {
+                        this.child(
+                            h_flex()
+                                .text_xs()
+                                .gap_5()
+                                .items_center()
+                                .justify_end()
+                                .child(div().w(px(100.)).child(FileListDelegate::render_file_size(item)))
+                                .child(FileListDelegate::render_file_datetime(item)),
+                        )
+                    }),
+            ), //                    .suffix(|_, _| {
+               //     Button::new("action")
+               //         .ghost()
+               //         .small()
+               //         .icon(IconName::ArrowDown)
+               // })
+        )
+    }
+
+    fn set_selected_index(
+        &mut self,
+        ix: Option<IndexPath>,
+        _window: &mut Window,
+        _cx: &mut Context<'_, ListState<Self>>,
+    ) {
+        self.selected_index = ix;
+    }
+}

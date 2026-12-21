@@ -1,0 +1,368 @@
+use crate::{
+    directory_list::{ParentDirEntry, ParentDirListDelegate},
+    file_list::{FileItem, FileListDelegate},
+};
+use gpui_kit::{
+    Entity, Role,
+    assets::IconName,
+    base::{Tabs, h_flex, v_flex},
+    component::{
+        Root, Sizable, Theme, ThemeMode, ThemeRegistry, TitleBar, WindowExt,
+        breadcrumb::Breadcrumb,
+        button::{Button, ButtonVariants},
+        label::Label,
+        list::{List, ListState},
+        separator::Separator,
+        status_bar::StatusBar,
+        tab::{Tab, TabBar},
+        table::{
+            Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader,
+            TableRow,
+        },
+    },
+    prelude::FluentBuilder,
+    *,
+};
+use std::path::{Path, PathBuf};
+use std::{fs, os::unix::fs::MetadataExt};
+
+mod directory_list;
+mod file_list;
+
+struct Weltall {
+    show_parent: bool,
+    show_help: bool,
+    current_tab_idx: usize,
+    current_directory: PathBuf,
+    parent_directory_list: Entity<ListState<ParentDirListDelegate>>,
+    file_list: Entity<ListState<FileListDelegate>>,
+    // focus_handle: FocusHandle
+}
+impl Weltall {
+    fn set_active_tab(&mut self, ix: usize, _: &mut Window, cx: &mut Context<'_, Weltall>) {
+        self.current_tab_idx = ix;
+        cx.notify();
+    }
+}
+
+impl Render for Weltall {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        v_flex()
+            .id("weltall")
+            .track_focus(&cx.focus_handle())
+            // .track_focus(&self.focus_handle)
+            .on_action(cx.listener(|this, _: &GoBack, _window, cx| {
+                let file_list = this.file_list.clone();
+                let parent_directory_list = this.parent_directory_list.clone();
+
+                if this.current_directory.pop() {
+                    let current_path = this.current_directory.clone();
+                    cx.spawn(async move |this, cx| {
+                        let mut parent_directory = current_path.clone();
+                        if parent_directory.pop() {
+                            let xs = get_parent_entries(&parent_directory);
+                            parent_directory_list.update(cx, |state, cx| {
+                                state.delegate_mut().items = xs;
+                                cx.notify();
+                            });
+                        } else {
+                            parent_directory_list.update(cx, |state, cx| {
+                                state.delegate_mut().items = vec![];
+                                cx.notify();
+                            });
+                        }
+                        let xs = get_file_items(&current_path);
+                        file_list.update(cx, |state, cx| {
+                            state.delegate_mut().items = xs;
+                            cx.notify();
+                        });
+                        // if this.is_upgradable() {
+                        //     let weltall = this.upgrade().expect("ok");
+                        // }
+                    })
+                    .detach();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &GoDown, window, cx| {
+                this.file_list.update(cx, |state, cx| {
+                    let num_items = state.delegate().items.len();
+                    if let Some(idx) = state.selected_index() {
+                        let idx = idx.row((num_items - 1).min(idx.row + 1));
+                        state.set_selected_index(Some(idx), window, cx);
+                    } else {
+                        let idx = base::IndexPath {
+                            section: 0,
+                            row: 0,
+                            column: 0,
+                        };
+                        state.set_selected_index(Some(idx), window, cx);
+                    }
+                    cx.notify();
+                });
+            }))
+            .on_action(cx.listener(|this, _: &GoUp, window, cx| {
+                this.file_list.update(cx, |state, cx| {
+                    if let Some(idx) = state.selected_index() {
+                        if idx.row > 0 {
+                            let idx = idx.row(idx.row - 1);
+                            state.set_selected_index(Some(idx), window, cx);
+                        }
+                    } else {
+                        let idx = base::IndexPath {
+                            section: 0,
+                            row: 0,
+                            column: 0,
+                        };
+                        state.set_selected_index(Some(idx), window, cx);
+                    }
+                    cx.notify();
+                });
+            }))
+            .on_action(cx.listener(|this, _: &GoInto, _window, cx| {
+                let file_list = this.file_list.clone();
+                let parent_directory_list = this.parent_directory_list.clone();
+
+                let maybe_dir = this.file_list.read_with(cx, |state, _| {
+                    state
+                        .selected_index()
+                        .map(|idx| state.delegate().items[idx.row].clone())
+                        .filter(|x| x.is_dir)
+                });
+
+                if let Some(dir) = maybe_dir {
+                    let parent_directory = this.current_directory.clone();
+                    this.current_directory.push(dir.name);
+                    let current_path = this.current_directory.clone();
+                    cx.spawn(async move |_this, cx| {
+                        // let mut parent_directory = current_path.clone();
+                        let xs = get_parent_entries(&parent_directory);
+                        parent_directory_list.update(cx, |state, cx| {
+                            state.delegate_mut().items = xs;
+                            cx.notify();
+                        });
+                        let xs = get_file_items(&current_path);
+                        file_list.update(cx, |state, cx| {
+                            state.delegate_mut().items = xs;
+                            cx.notify();
+                        });
+                        // if this.is_upgradable() {
+                        //     let weltall = this.upgrade().expect("ok");
+                        // }
+                    })
+                    .detach();
+                }
+            }))
+            .size_full()
+            .child(
+                TitleBar::new()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .child(Breadcrumb::new().child("/").child("foo").child("psx")),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .px_2()
+                            .gap_2()
+                            .child(
+                                TabBar::new("tabs")
+                                    .underline()
+                                    .on_click(cx.listener(|this, ix: &usize, window, cx| {
+                                        this.set_active_tab(*ix, window, cx);
+                                    }))
+                                    .selected_index(self.current_tab_idx)
+                                    .child("1")
+                                    .child("2")
+                                    .child("3")
+                                    .child("4")
+                                    .child("5"),
+                            )
+                            .child(Button::new("main-menu").icon(IconName::Menu)),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .size_full()
+                    .items_stretch() // Ensures columns fill row height instead of centering
+                    .when(self.show_parent, |this| {
+                        this.child(
+                            // Smaller left column (fixed 220px)
+                            v_flex()
+                                .w(px(220.))
+                                .flex_none()
+                                .child(List::new(&self.parent_directory_list).flex_1()),
+                        )
+                        .child(Separator::vertical())
+                    })
+                    .child(
+                        // Larger right column (takes all remaining width)
+                        v_flex()
+                            .flex_1()
+                            .min_w_0() // Allows shrinking if content is wide
+                            .child(List::new(&self.file_list)),
+                    ), // div()
+                       //     .flex()
+                       //     .flex_col()
+                       //     // .items_center()
+                       //     // .justify_center()
+                       //     .size_full()
+                       //     .gap_4()
+                       //     .child(Label::new(format!("Count: {}", self.count)))
+                       //     .child(
+                       //         Button::new("increment")
+                       //             .label("Increment")
+                       //             .on_click(cx.listener(|this, _, _, cx| {
+                       //                 this.count += 1;
+                       //                 cx.notify();
+                       //             })),
+                       //     ),
+            )
+            .child(
+                StatusBar::new()
+                    .left(
+                        Button::new("toggle-parent")
+                            .ghost()
+                            .xsmall()
+                            .icon(if self.show_parent {
+                                IconName::PanelLeftOpen
+                            } else {
+                                IconName::PanelLeftClose
+                            })
+                            .tooltip(if self.show_parent {
+                                "Show parent dir"
+                            } else {
+                                "Hide parent dir"
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.show_parent = !this.show_parent;
+                                cx.notify();
+                            })),
+                    )
+                    .right(
+                        Button::new("help")
+                            .ghost()
+                            .xsmall()
+                            .label("Halp!?")
+                            .on_click(cx.listener(move |_, _, window, cx| {
+                                window.open_dialog(cx, move |dialog, _, _| {
+                                    dialog.child("help dialog")
+                                });
+                            })), // .on_click()
+                                 // .on_click(cx.listener(|this, _, _, cx| {
+                                 //     this.show_help = !this.show_help;
+                                 //     cx.notify();
+                                 // })),
+                    ), // .text()
+                       // .icon(IconName::CircleCheck)) // .left(self.render_line_number_button(window, cx))
+                       // .left(self.render_soft_wrap_button(window, cx))
+                       // .left(self.render_show_whitespaces_button(window, cx))
+                       // .left(self.render_indent_guides_button(window, cx))
+                       // .left(self.render_folding_button(window, cx))
+                       // .left(self.render_readonly_button(window, cx))
+                       // .left(self.render_scroll_beyond_last_line_button(window, cx))
+                       // .left(self.render_cursor_surrounding_lines_button(window, cx))
+                       // .right(self.render_go_to_line_button(window, cx)),
+            )
+    }
+}
+fn get_parent_entries<P>(path: P) -> Vec<ParentDirEntry>
+where
+    P: AsRef<Path>,
+{
+    let xs = fs::read_dir(path).expect("ok");
+    let mut res = vec![];
+    for x in xs {
+        let dir_entry = x.expect("ok");
+        res.push(ParentDirEntry {
+            name: dir_entry.file_name().into_string().expect("ok"),
+            is_dir: dir_entry.file_type().expect("ok").is_dir(),
+        });
+    }
+    res
+}
+
+fn get_file_items<P>(path: P) -> Vec<FileItem>
+where
+    P: AsRef<Path>,
+{
+    let xs = fs::read_dir(path).expect("ok");
+    let mut res = vec![];
+    for x in xs {
+        let dir_entry = x.expect("ok");
+        // dir_entry.path()
+        let metadata = dir_entry.metadata().expect("ok");
+        res.push(FileItem {
+            name: dir_entry.file_name().into_string().expect("ok"),
+            is_dir: dir_entry.file_type().expect("ok").is_dir(),
+            size: metadata.size(),
+            mod_date: metadata.mtime(),
+        });
+    }
+    res
+}
+
+actions!(weltall, [GoBack, GoInto, GoUp, GoDown]);
+
+fn main() {
+    gpui_kit::application()
+        // Register default Lucide icons so component icons don't render blank
+        .with_assets(gpui_kit::assets::Assets)
+        .run(|cx| {
+            // Initialize gpui-kit layers and global theme before opening windows
+            gpui_kit::init(cx);
+
+            // 2. Apply the built-in dark theme
+            // Theme::change(ThemeMode::Dark, None, cx);
+            // cx.refresh_windows();
+
+            let target = SharedString::from("Tokyo Night");
+            let _ = ThemeRegistry::watch_dir("./themes".into(), cx, move |cx| {
+                if let Some(cfg) = ThemeRegistry::global(cx).themes().get(&target).cloned() {
+                    Theme::update(cx, |t| t.apply_config(&cfg));
+                    cx.refresh_windows();
+                }
+            });
+
+            cx.bind_keys([
+                KeyBinding::new("h", GoBack, None),
+                KeyBinding::new("j", GoDown, None),
+                KeyBinding::new("k", GoUp, None),
+                KeyBinding::new("l", GoInto, None),
+            ]);
+
+            let current_directory = std::env::current_dir().expect("in a directory");
+            // parent_directory.pop(); // FIXME: may be empty
+
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                let mut parent_directory = current_directory.clone();
+                parent_directory.pop();
+                let delegate = ParentDirListDelegate {
+                    items: get_parent_entries(&parent_directory),
+                    selected_index: None,
+                };
+                let list_state = cx.new(|cx| ListState::new(delegate, window, cx));
+                let fl_delegate = FileListDelegate {
+                    items: get_file_items(&current_directory),
+                    selected_index: None,
+                };
+                let fl_state = cx.new(|cx| ListState::new(fl_delegate, window, cx));
+                let view = cx.new(|_| Weltall {
+                    current_directory,
+                    show_parent: true,
+                    show_help: false,
+                    current_tab_idx: 0,
+                    parent_directory_list: list_state,
+                    file_list: fl_state,
+                    // focus_handle: FocusHandle::ne(&self, other)
+                });
+                window.focus(&cx.focus_handle(), cx);
+                cx.new(|cx| Root::new(view, window, cx))
+            })
+            .detach_and_log_err(cx);
+
+            cx.activate(true);
+        });
+}

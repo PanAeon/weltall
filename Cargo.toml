@@ -1,0 +1,8 @@
+[package]
+name = "weltall"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+gpui-kit = { version="1", features = ["gpui-fast"]}
+jiff = "1.0"
