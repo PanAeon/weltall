@@ -63,169 +63,7 @@ impl Render for Weltall {
             .id("weltall")
             // .track_focus(&cx.focus_handle())
             // .track_focus(&self.focus_handle)
-            .on_action(cx.listener(|this, _: &GoBack, window, cx| {
-                let file_list = this.file_list.clone();
-                let parent_directory_list = this.parent_directory_list.clone();
-
-                let prev_dir = this.current_directory.iter().last().expect("ok");
-                let prev_dir = prev_dir.to_str().expect("ok").to_string();
-                if this.current_directory.pop() {
-                    let current_path = this.current_directory.clone();
-                    cx.spawn_in(window, async move |this, cx| {
-                        let mut parent_directory = current_path.clone();
-                        if parent_directory.pop() {
-                            let xs = get_parent_entries(&parent_directory);
-                            parent_directory_list.update(cx, |state, cx| {
-                                state.delegate_mut().items = xs;
-                                cx.notify();
-                            });
-                        } else {
-                            parent_directory_list.update(cx, |state, cx| {
-                                state.delegate_mut().items = vec![];
-                                cx.notify();
-                            });
-                        }
-                        let xs = get_file_items(&current_path);
-                        file_list
-                            .update_in(cx, |state, window, cx| {
-                                state.delegate_mut().items = xs;
-                                let prev = state
-                                    .delegate()
-                                    .items
-                                    .iter()
-                                    .enumerate()
-                                    .find(|(_, x)| x.name == prev_dir);
-                                if let Some((idx, _)) = prev {
-                                    state.set_right_clicked_index(
-                                        Some(IndexPath {
-                                            section: 0,
-                                            row: idx,
-                                            column: 0,
-                                        }),
-                                        window,
-                                        cx,
-                                    );
-                                    state.scroll_to_item(
-                                        IndexPath {
-                                            section: 0,
-                                            row: idx,
-                                            column: 0,
-                                        },
-                                        ScrollStrategy::Top,
-                                        window,
-                                        cx,
-                                    );
-                                }
-                                cx.notify();
-                            })
-                            .ok();
-                        // if this.is_upgradable() {
-                        //     let weltall = this.upgrade().expect("ok");
-                        // }
-                    })
-                    .detach();
-                }
-            }))
-            .on_action(cx.listener(|this, _: &GoDown, window, cx| {
-                this.file_list.update(cx, |state, cx| {
-                    let num_items = state.delegate().items.len();
-                    // state.selected_indices(cx)
-                    if let Some(idx) = state.right_clicked_index() {
-                        let idx = idx.row((num_items - 1).min(idx.row + 1));
-                        state.set_right_clicked_index(Some(idx), window, cx);
-                        state.scroll_to_item(idx, ScrollStrategy::Bottom, window, cx);
-                    } else {
-                        let idx = base::IndexPath {
-                            section: 0,
-                            row: 0,
-                            column: 0,
-                        };
-                        state.set_right_clicked_index(Some(idx), window, cx);
-                        state.scroll_to_item(idx, ScrollStrategy::Bottom, window, cx);
-                    }
-                    cx.notify();
-                });
-            }))
-            .on_action(cx.listener(|this, _: &GoUp, window, cx| {
-                this.file_list.update(cx, |state, cx| {
-                    if let Some(idx) = state.right_clicked_index() {
-                        if idx.row > 0 {
-                            let idx = idx.row(idx.row - 1);
-                            state.set_right_clicked_index(Some(idx), window, cx);
-                            state.scroll_to_item(idx, ScrollStrategy::Top, window, cx);
-                        }
-                    } else {
-                        let idx = base::IndexPath {
-                            section: 0,
-                            row: 0,
-                            column: 0,
-                        };
-                        state.set_right_clicked_index(Some(idx), window, cx);
-                        state.scroll_to_item(idx, ScrollStrategy::Top, window, cx);
-                    }
-                    cx.notify();
-                });
-            }))
-            .on_action(cx.listener(|this, _: &GoInto, window, cx| {
-                let file_list = this.file_list.clone();
-                let parent_directory_list = this.parent_directory_list.clone();
-
-                let maybe_dir = this.file_list.read_with(cx, |state, _| {
-                    state
-                        .right_clicked_index()
-                        .map(|idx| state.delegate().items[idx.row].clone())
-                        .filter(|x| x.is_dir)
-                });
-
-                if let Some(dir) = maybe_dir {
-                    let parent_directory = this.current_directory.clone();
-                    this.current_directory.push(dir.name);
-                    let current_path = this.current_directory.clone();
-                    cx.spawn_in(window, async move |_this, cx| {
-                        // let mut parent_directory = current_path.clone();
-                        let xs = get_parent_entries(&parent_directory);
-                        parent_directory_list.update(cx, |state, cx| {
-                            state.delegate_mut().items = xs;
-                            cx.notify();
-                        });
-                        let xs = get_file_items(&current_path);
-                        file_list
-                            .update_in(cx, |state, window, cx| {
-                                state.delegate_mut().items = xs;
-                                state.set_right_clicked_index(None, window, cx);
-                                cx.notify();
-                            })
-                            .ok();
-                        // if this.is_upgradable() {
-                        //     let weltall = this.upgrade().expect("ok");
-                        // }
-                    })
-                    .detach();
-                }
-            }))
-            .on_action(cx.listener(|this, _: &SelectItem, window, cx| {
-                this.file_list.update(cx, |state, cx| {
-                    let mut xs = state.selected_indices(cx);
-                    if let Some(idx) = state.right_clicked_index() {
-                        if xs.contains(&idx) {
-                            xs.retain(|x| *x != idx);
-                            state.set_selected_indices(xs, window, cx);
-                        } else {
-                            xs.push(idx);
-                            state.set_selected_indices(xs, window, cx);
-                        }
-                        cx.notify();
-                    }
-                });
-            }))
-            .on_action(cx.listener(|this, _: &ToggleSearch, window, cx| {
-                this.show_search = !this.show_search;
-                let searchable = this.show_search;
-                this.file_list.update(cx, |state, cx| {
-                    state.set_searchable(searchable, cx);
-                    cx.notify();
-                });
-            }))
+            // .on_action(cx.listener(|this, _: &SelectItem, window, cx| {}))
             .size_full()
             .child(
                 TitleBar::new()
@@ -380,20 +218,10 @@ where
     res
 }
 
-actions!(
-    weltall,
-    [
-        GoBack,
-        GoInto,
-        GoUp,
-        GoDown,
-        ToggleSearch,
-        SelectItem,
-        CreateFile,
-        CreateDirectory,
-        Halp
-    ]
-);
+// actions!(
+//     weltall,
+//     [ToggleSearch, SelectItem, CreateFile, CreateDirectory, Halp]
+// );
 
 fn main() {
     gpui_kit::application()
@@ -415,17 +243,17 @@ fn main() {
                 }
             });
 
-            cx.bind_keys([
-                KeyBinding::new("a", CreateFile, None),
-                KeyBinding::new("A", CreateDirectory, None),
-                KeyBinding::new("h", GoBack, None),
-                KeyBinding::new("j", GoDown, None),
-                KeyBinding::new("k", GoUp, None),
-                KeyBinding::new("l", GoInto, None),
-                KeyBinding::new("space", SelectItem, None),
-                KeyBinding::new("/", ToggleSearch, None),
-                KeyBinding::new("?", Halp, None),
-            ]);
+            // cx.bind_keys([
+            //     KeyBinding::new("a", CreateFile, None),
+            //     KeyBinding::new("A", CreateDirectory, None),
+            //     KeyBinding::new("h", GoBack, None),
+            //     KeyBinding::new("j", GoDown, None),
+            //     KeyBinding::new("k", GoUp, None),
+            //     KeyBinding::new("l", GoInto, None),
+            //     KeyBinding::new("space", SelectItem, None),
+            //     KeyBinding::new("/", ToggleSearch, None),
+            //     KeyBinding::new("?", Halp, None),
+            // ]);
 
             let current_directory = std::env::current_dir().expect("in a directory");
 
@@ -502,6 +330,18 @@ fn main() {
                                     })
                                     .ok();
                                 cx.stop_propagation();
+                            } else if event.keystroke.key == "h" {
+                                go_back(&weak_weltall, window, cx);
+                            } else if event.keystroke.key == "l" {
+                                go_forward(&weak_weltall, window, cx);
+                            } else if event.keystroke.key == "j" {
+                                go_down(&weak_weltall, window, cx);
+                            } else if event.keystroke.key == "k" {
+                                go_up(&weak_weltall, window, cx);
+                            } else if event.keystroke.key == "space" {
+                                select_item(&weak_weltall, window, cx);
+                            } else if event.keystroke.key == "/" {
+                                toggle_search(&weak_weltall, window, cx);
                             }
                         }
                         KbdState::GPressed => {
@@ -537,7 +377,7 @@ fn main() {
                         }
                         KbdState::MPressed => {
                             todo!()
-                        },
+                        }
                         KbdState::QuotePressed => todo!(),
                         KbdState::CPressed => todo!(),
                     }
@@ -560,3 +400,193 @@ fn main() {
             cx.activate(true);
         });
 }
+
+fn go_back(weak_weltall: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    weak_weltall
+        .update(cx, |state, cx| {
+            let file_list = state.file_list.clone();
+            let parent_directory_list = state.parent_directory_list.clone();
+
+            let prev_dir = state.current_directory.iter().last().expect("ok");
+            let prev_dir = prev_dir.to_str().expect("ok").to_string();
+            if state.current_directory.pop() {
+                let current_path = state.current_directory.clone();
+                cx.spawn_in(window, async move |_this, cx| {
+                    let mut parent_directory = current_path.clone();
+                    if parent_directory.pop() {
+                        let xs = get_parent_entries(&parent_directory);
+                        parent_directory_list.update(cx, |state, cx| {
+                            state.delegate_mut().items = xs;
+                            cx.notify();
+                        });
+                    } else {
+                        parent_directory_list.update(cx, |state, cx| {
+                            state.delegate_mut().items = vec![];
+                            cx.notify();
+                        });
+                    }
+                    let xs = get_file_items(&current_path);
+                    file_list
+                        .update_in(cx, |state, window, cx| {
+                            state.delegate_mut().items = xs;
+                            let prev = state
+                                .delegate()
+                                .items
+                                .iter()
+                                .enumerate()
+                                .find(|(_, x)| x.name == prev_dir);
+                            if let Some((idx, _)) = prev {
+                                state.set_right_clicked_index(
+                                    Some(IndexPath {
+                                        section: 0,
+                                        row: idx,
+                                        column: 0,
+                                    }),
+                                    window,
+                                    cx,
+                                );
+                                state.scroll_to_item(
+                                    IndexPath {
+                                        section: 0,
+                                        row: idx,
+                                        column: 0,
+                                    },
+                                    ScrollStrategy::Top,
+                                    window,
+                                    cx,
+                                );
+                            }
+                            cx.notify();
+                        })
+                        .ok();
+                    // if this.is_upgradable() {
+                    //     let weltall = this.upgrade().expect("ok");
+                    // }
+                })
+                .detach();
+            }
+        })
+        .ok();
+}
+fn go_forward(weak_weltall: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    weak_weltall
+        .update(cx, |this, cx| {
+            let file_list = this.file_list.clone();
+            let parent_directory_list = this.parent_directory_list.clone();
+
+            let maybe_dir = this.file_list.read_with(cx, |state, _| {
+                state
+                    .right_clicked_index()
+                    .map(|idx| state.delegate().items[idx.row].clone())
+                    .filter(|x| x.is_dir)
+            });
+
+            if let Some(dir) = maybe_dir {
+                let parent_directory = this.current_directory.clone();
+                this.current_directory.push(dir.name);
+                let current_path = this.current_directory.clone();
+                cx.spawn_in(window, async move |_this, cx| {
+                    // let mut parent_directory = current_path.clone();
+                    let xs = get_parent_entries(&parent_directory);
+                    parent_directory_list.update(cx, |state, cx| {
+                        state.delegate_mut().items = xs;
+                        cx.notify();
+                    });
+                    let xs = get_file_items(&current_path);
+                    file_list
+                        .update_in(cx, |state, window, cx| {
+                            state.delegate_mut().items = xs;
+                            state.set_right_clicked_index(None, window, cx);
+                            cx.notify();
+                        })
+                        .ok();
+                })
+                .detach();
+            }
+        })
+        .ok();
+}
+fn go_down(weak_weltall: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    weak_weltall
+        .update(cx, |this, cx| {
+            this.file_list.update(cx, |state, cx| {
+                let num_items = state.delegate().items.len();
+                // state.selected_indices(cx)
+                if let Some(idx) = state.right_clicked_index() {
+                    let idx = idx.row((num_items - 1).min(idx.row + 1));
+                    state.set_right_clicked_index(Some(idx), window, cx);
+                    state.scroll_to_item(idx, ScrollStrategy::Bottom, window, cx);
+                } else {
+                    let idx = base::IndexPath {
+                        section: 0,
+                        row: 0,
+                        column: 0,
+                    };
+                    state.set_right_clicked_index(Some(idx), window, cx);
+                    state.scroll_to_item(idx, ScrollStrategy::Bottom, window, cx);
+                }
+                cx.notify();
+            });
+        })
+        .ok();
+}
+fn go_up(weak_weltall: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    weak_weltall
+        .update(cx, |this, cx| {
+            this.file_list.update(cx, |state, cx| {
+                if let Some(idx) = state.right_clicked_index() {
+                    if idx.row > 0 {
+                        let idx = idx.row(idx.row - 1);
+                        state.set_right_clicked_index(Some(idx), window, cx);
+                        state.scroll_to_item(idx, ScrollStrategy::Top, window, cx);
+                    }
+                } else {
+                    let idx = base::IndexPath {
+                        section: 0,
+                        row: 0,
+                        column: 0,
+                    };
+                    state.set_right_clicked_index(Some(idx), window, cx);
+                    state.scroll_to_item(idx, ScrollStrategy::Top, window, cx);
+                }
+                cx.notify();
+            });
+        })
+        .ok();
+}
+
+fn select_item(weak_weltall: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    weak_weltall
+        .update(cx, |this, cx| {
+            this.file_list.update(cx, |state, cx| {
+                let mut xs = state.selected_indices(cx);
+                if let Some(idx) = state.right_clicked_index() {
+                    if xs.contains(&idx) {
+                        xs.retain(|x| *x != idx);
+                        state.set_selected_indices(xs, window, cx);
+                    } else {
+                        xs.push(idx);
+                        state.set_selected_indices(xs, window, cx);
+                    }
+                    cx.notify();
+                }
+            });
+        })
+        .ok();
+}
+fn toggle_search(weak_weltall: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    weak_weltall
+        .update(cx, |this, cx| {
+            this.show_search = !this.show_search;
+            let searchable = this.show_search;
+            this.file_list.update(cx, |state, cx| {
+                state.set_searchable(searchable, cx);
+                cx.notify();
+            });
+        })
+        .ok();
+}
+// fn go_somewhere(weak_weltall: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+//     weak_weltall.update(cx, |this, cx| {
+//     }).ok();
+// }
