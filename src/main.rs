@@ -342,6 +342,10 @@ fn main() {
                                 select_item(&weak_weltall, window, cx);
                             } else if event.keystroke.key == "/" {
                                 toggle_search(&weak_weltall, window, cx);
+                            } else if event.keystroke.key == "?" {
+                                show_help(&weak_weltall, window, cx);
+                            } else if event.keystroke.key == "q" {
+                                quit(&weak_weltall, window, cx);
                             }
                         }
                         KbdState::GPressed => {
@@ -586,7 +590,17 @@ fn toggle_search(weak_weltall: &WeakEntity<Weltall>, window: &mut Window, cx: &m
         })
         .ok();
 }
-// fn go_somewhere(weak_weltall: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
-//     weak_weltall.update(cx, |this, cx| {
+fn show_help(_this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    window.open_dialog(cx, move |dialog, _, _| dialog.child("help dialog"));
+    // weak_weltall.update(cx, |this, cx| {
+    // }).ok();
+}
+fn quit(_this: &WeakEntity<Weltall>, _window: &mut Window, cx: &mut App) {
+    cx.quit();
+    // weak_weltall.update(cx, |this, cx| {
+    // }).ok();
+}
+// fn go_somewhere(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+//     this.update(cx, |this, cx| {
 //     }).ok();
 // }
