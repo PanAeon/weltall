@@ -3,32 +3,18 @@ use crate::{
     file_list::{FileItem, FileListDelegate},
 };
 use gpui_kit::{
-    Entity, Role,
-    assets::IconName,
-    base::{
+    Entity, Role, assets::IconName, base::{
         IndexPath, Tabs, h_flex,
         input::{InputBaseState, InputMode, InputState},
         v_flex,
-    },
-    component::{
-        Icon, Root, Sizable, Theme, ThemeMode, ThemeRegistry, TitleBar, WindowExt,
-        breadcrumb::Breadcrumb,
-        button::{Button, ButtonVariants},
-        input::Input,
-        label::Label,
-        list::{List, ListState},
-        separator::Separator,
-        status_bar::StatusBar,
-        tab::{Tab, TabBar},
-        table::{
+    }, component::{
+        Icon, Root, Sizable, Theme, ThemeMode, ThemeRegistry, TitleBar, WindowExt, breadcrumb::Breadcrumb, button::{Button, ButtonVariants}, input::Input, kbd::Kbd, label::Label, list::{List, ListState}, separator::Separator, status_bar::StatusBar, tab::{Tab, TabBar}, table::{
             Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader,
             TableRow,
         },
-    },
-    prelude::FluentBuilder,
-    *,
+    }, prelude::FluentBuilder, *,
 };
-use std::path::{Path, PathBuf};
+use std::{fs::File, path::{Path, PathBuf}};
 use std::{fs, os::unix::fs::MetadataExt};
 
 mod directory_list;
@@ -48,12 +34,15 @@ struct Weltall {
     show_parent: bool,
     show_help: bool,
     show_search: bool,
-    in_search: bool,
+    in_dialog: bool,
     current_tab_idx: usize,
     kbd_state: KbdState,
     current_directory: PathBuf,
     parent_directory_list: Entity<ListState<ParentDirListDelegate>>,
     file_list: Entity<ListState<FileListDelegate>>,
+    on_dialog_commit: fn(&WeakEntity<Weltall>, &mut Window, &mut App) -> (),
+    on_dialog_cancel: fn(&WeakEntity<Weltall>, &mut Window, &mut App) -> (),
+    new_file_state: Entity<InputState>,
     // search_focus: FocusHandle,
     // search_state: Entity<InputState>,
     // focus_handle: FocusHandle
@@ -288,8 +277,8 @@ fn main() {
                 };
                 let fl_state = cx.new(|cx| ListState::new(fl_delegate, window, cx).multiple(true)); // searchable..
 
-                // let search_state =
-                //     cx.new(|cx| InputState::new(window, cx).placeholder("Search some thing..."));
+                let new_file_state =
+                    cx.new(|cx| InputState::new(window, cx).placeholder("enter file name"));
 
                 // let search_focus = cx.focus_handle().tab_stop(true);
                 let view = cx.new(|_| Weltall {
@@ -297,11 +286,14 @@ fn main() {
                     show_parent: true,
                     show_help: false,
                     show_search: false,
-                    in_search: false,
+                    in_dialog: false,
                     kbd_state: KbdState::Normal,
                     current_tab_idx: 0,
                     parent_directory_list: list_state,
                     file_list: fl_state,
+                    on_dialog_commit: noop,
+                    on_dialog_cancel: noop,
+                    new_file_state,
                     // search_focus,
                     // search_state,
                     // focus_handle: FocusHandle::ne(&self, other)
@@ -310,17 +302,24 @@ fn main() {
                 let weak_weltall = view.downgrade();
 
                 cx.intercept_keystrokes(move |event, window, cx| {
-                    let (kbd_state, in_search) = weak_weltall
-                        .read_with(cx, |state, _| (state.kbd_state, state.in_search))
+                    let (kbd_state, in_dialog, on_dialog_cancel, on_dialog_commit) = weak_weltall
+                        .read_with(cx, |state, _| {
+                            (
+                                state.kbd_state,
+                                state.in_dialog,
+                                state.on_dialog_cancel,
+                                state.on_dialog_commit,
+                            )
+                        })
                         .ok()
                         .expect("ok");
-                    if in_search {
+                    if in_dialog {
                         // trap only esc, and enter..
                         if event.keystroke.key == "escape" {
-                            abort_search(&weak_weltall, window, cx);
+                            on_dialog_cancel(&weak_weltall, window, cx);
                             cx.stop_propagation();
                         } else if event.keystroke.key == "enter" {
-                            commit_search(&weak_weltall, window, cx);
+                            on_dialog_commit(&weak_weltall, window, cx);
                             cx.stop_propagation();
                         }
                         return;
@@ -389,6 +388,9 @@ fn main() {
                                 cx.stop_propagation();
                             } else if event.keystroke.key == "q" {
                                 quit(&weak_weltall, window, cx);
+                                cx.stop_propagation();
+                            } else if event.keystroke.key == "a" {
+                                add_file(&weak_weltall, window, cx);
                                 cx.stop_propagation();
                             }
                         }
@@ -629,7 +631,14 @@ fn toggle_search(weak_weltall: &WeakEntity<Weltall>, window: &mut Window, cx: &m
         .update(cx, |this, cx| {
             this.show_search = !this.show_search;
             let searchable = this.show_search;
-            this.in_search = this.show_search;
+            this.in_dialog = this.show_search;
+            if this.show_search {
+                this.on_dialog_commit = commit_search;
+                this.on_dialog_cancel = abort_search;
+            } else {
+                this.on_dialog_commit = noop;
+                this.on_dialog_cancel = noop;
+            }
             this.file_list.update(cx, |state, cx| {
                 state.set_searchable(searchable, cx);
                 if searchable {
@@ -648,10 +657,11 @@ fn toggle_search(weak_weltall: &WeakEntity<Weltall>, window: &mut Window, cx: &m
 fn abort_search(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
     toggle_search(this, window, cx);
 }
-fn commit_search(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
-    this.update(cx, |this, cx| {
-        this.in_search = false;
-    }).ok();
+fn commit_search(this: &WeakEntity<Weltall>, _window: &mut Window, cx: &mut App) {
+    this.update(cx, |this, _cx| {
+        this.in_dialog = false;
+    })
+    .ok();
 }
 fn show_help(_this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
     window.open_dialog(cx, move |dialog, _, _| dialog.child("help dialog"));
@@ -663,6 +673,80 @@ fn quit(_this: &WeakEntity<Weltall>, _window: &mut Window, cx: &mut App) {
     // weak_weltall.update(cx, |this, cx| {
     // }).ok();
 }
+fn add_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    this.update(cx, |this, cx| {
+        let file_state = this.new_file_state.clone();
+        this.in_dialog = true;
+        this.on_dialog_commit = commit_new_file;
+        this.on_dialog_cancel = cancel_new_file;
+        window.open_dialog(cx, move |dialog, _, _| {
+            dialog.child(
+                v_flex().gap_2()
+                .child("Create empty file")
+                .child(Input::new(&file_state))
+                .child(
+                    h_flex().text_xs()
+                    .child("Press ")
+                    .child(Kbd::new(Keystroke { modifiers: Modifiers::default(), key: "enter".to_string(), key_char: None }))
+                    .child(" to commit")
+                    .child(Kbd::new(Keystroke { modifiers: Modifiers::default(), key: "escape".to_string(), key_char: None }))
+                    .child(" to close.")
+                )
+            )
+        });
+    })
+    .ok();
+}
+fn commit_new_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    window.close_all_dialogs(cx);
+    this.update(cx, |this, cx| {
+        this.in_dialog = false;
+        let text = this.new_file_state.read_with(cx, |state, _| {
+            state.text().to_string()
+        });
+        this.new_file_state.update(cx, |state,cx| {
+            state.clean(window, cx);
+        });
+        if text.is_empty() {
+            return;
+        }
+        let current_path = this.current_directory.join(text);
+        File::create_new(current_path).expect("success");
+    }).ok();
+    refresh_file_list(this, window, cx);
+}
+fn cancel_new_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    window.close_all_dialogs(cx);
+    this.update(cx, |this, cx| {
+        this.in_dialog = false;
+        this.new_file_state.update(cx, |state,cx| {
+            state.clean(window, cx);
+        });
+    }).ok();
+}
+
+fn refresh_file_list(weak_weltall: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    weak_weltall
+        .update(cx, |this, cx| {
+            let file_list = this.file_list.clone();
+
+                let current_path = this.current_directory.clone();
+                cx.spawn_in(window, async move |_this, cx| {
+                    let xs = get_file_items(&current_path);
+                    file_list
+                        .update_in(cx, |state, window, cx| {
+                            state.delegate_mut()._items = xs;
+                            state.delegate_mut().clone_items();
+                            state.set_right_clicked_index(None, window, cx);
+                            cx.notify();
+                        })
+                        .ok();
+                })
+                .detach();
+        })
+        .ok();
+}
+fn noop(_this: &WeakEntity<Weltall>, _window: &mut Window, _cx: &mut App) {}
 // fn go_somewhere(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
 //     this.update(cx, |this, cx| {
 //     }).ok();
