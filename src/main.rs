@@ -5,11 +5,16 @@ use crate::{
 use gpui_kit::{
     Entity, Role,
     assets::IconName,
-    base::{IndexPath, Tabs, h_flex, v_flex},
+    base::{
+        IndexPath, Tabs, h_flex,
+        input::{InputBaseState, InputMode, InputState},
+        v_flex,
+    },
     component::{
-        Root, Sizable, Theme, ThemeMode, ThemeRegistry, TitleBar, WindowExt,
+        Icon, Root, Sizable, Theme, ThemeMode, ThemeRegistry, TitleBar, WindowExt,
         breadcrumb::Breadcrumb,
         button::{Button, ButtonVariants},
+        input::Input,
         label::Label,
         list::{List, ListState},
         separator::Separator,
@@ -48,6 +53,8 @@ struct Weltall {
     current_directory: PathBuf,
     parent_directory_list: Entity<ListState<ParentDirListDelegate>>,
     file_list: Entity<ListState<FileListDelegate>>,
+    // search_focus: FocusHandle,
+    // search_state: Entity<InputState>,
     // focus_handle: FocusHandle
 }
 impl Weltall {
@@ -61,7 +68,6 @@ impl Render for Weltall {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
             .id("weltall")
-            // .track_focus(&cx.focus_handle())
             // .track_focus(&self.focus_handle)
             // .on_action(cx.listener(|this, _: &SelectItem, window, cx| {}))
             .size_full()
@@ -113,6 +119,15 @@ impl Render for Weltall {
                         // Larger right column (takes all remaining width)
                         v_flex()
                             .flex_1()
+                            // .child(
+                            //     div()
+                            //         .child(
+                            //             Input::new(&self.search_state)
+                            //                 .cleanable(true)
+                            //                 .prefix(Icon::new(IconName::Search).small()),
+                            //         )
+                            //         .track_focus(&self.search_focus),
+                            // )
                             .min_w_0() // Allows shrinking if content is wide
                             .child(List::new(&self.file_list)),
                     ), // div()
@@ -270,6 +285,11 @@ fn main() {
                     selected_index: None,
                 };
                 let fl_state = cx.new(|cx| ListState::new(fl_delegate, window, cx).multiple(true)); // searchable..
+
+                // let search_state =
+                //     cx.new(|cx| InputState::new(window, cx).placeholder("Search some thing..."));
+
+                // let search_focus = cx.focus_handle().tab_stop(true);
                 let view = cx.new(|_| Weltall {
                     current_directory,
                     show_parent: true,
@@ -279,6 +299,8 @@ fn main() {
                     current_tab_idx: 0,
                     parent_directory_list: list_state,
                     file_list: fl_state,
+                    // search_focus,
+                    // search_state,
                     // focus_handle: FocusHandle::ne(&self, other)
                 });
                 // window.focus(&cx.focus_handle(), cx);
@@ -585,8 +607,15 @@ fn toggle_search(weak_weltall: &WeakEntity<Weltall>, window: &mut Window, cx: &m
             let searchable = this.show_search;
             this.file_list.update(cx, |state, cx| {
                 state.set_searchable(searchable, cx);
+                if searchable {
+                    state.focus(window, cx);
+                }
                 cx.notify();
             });
+            // this.search_state.focus_handle(cx).focus(window, cx);
+            // this.search_focus.focus(window, cx);
+            println!("focusing...");
+            cx.notify();
         })
         .ok();
 }

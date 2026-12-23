@@ -58,6 +58,7 @@ impl RenderOnce for FileListItem {
 
 pub struct FileListDelegate {
     pub items: Vec<FileItem>,
+    
     pub selected_index: Option<IndexPath>,
 }
 
@@ -157,5 +158,15 @@ impl ListDelegate for FileListDelegate {
         _cx: &mut Context<'_, ListState<Self>>,
     ) {
         self.selected_index = ix;
+    }
+
+    fn perform_search(
+        &mut self,
+        query: &str,
+        _: &mut Window,
+        _: &mut Context<ListState<Self>>,
+    ) -> Task<()> {
+        // self.prepare(query.to_owned());
+        Task::ready(())
     }
 }
