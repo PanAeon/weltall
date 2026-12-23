@@ -3,19 +3,38 @@ use crate::{
     file_list::{FileItem, FileListDelegate},
 };
 use gpui_kit::{
-    Entity, Role, assets::IconName, base::{
+    Entity, Role,
+    assets::IconName,
+    base::{
         IndexPath, Tabs, h_flex,
         input::{InputBaseState, InputMode, InputState},
         v_flex,
-    }, component::{
-        Icon, Root, Sizable, Theme, ThemeMode, ThemeRegistry, TitleBar, WindowExt, breadcrumb::Breadcrumb, button::{Button, ButtonVariants}, input::Input, kbd::Kbd, label::Label, list::{List, ListState}, separator::Separator, status_bar::StatusBar, tab::{Tab, TabBar}, table::{
+    },
+    component::{
+        Icon, Root, Sizable, Theme, ThemeMode, ThemeRegistry, TitleBar, WindowExt,
+        breadcrumb::Breadcrumb,
+        button::{Button, ButtonVariants},
+        input::Input,
+        kbd::Kbd,
+        label::Label,
+        list::{List, ListState},
+        notification::NotificationType,
+        separator::Separator,
+        status_bar::StatusBar,
+        tab::{Tab, TabBar},
+        table::{
             Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader,
             TableRow,
         },
-    }, prelude::FluentBuilder, *,
+    },
+    prelude::FluentBuilder,
+    *,
 };
-use std::{fs::File, path::{Path, PathBuf}};
 use std::{fs, os::unix::fs::MetadataExt};
+use std::{
+    fs::File,
+    path::{Path, PathBuf},
+};
 
 mod directory_list;
 mod file_list;
@@ -389,8 +408,18 @@ fn main() {
                             } else if event.keystroke.key == "q" {
                                 quit(&weak_weltall, window, cx);
                                 cx.stop_propagation();
+                            } else if event.keystroke.key == "a" && event.keystroke.modifiers.shift
+                            {
+                                add_directory(&weak_weltall, window, cx);
+                                cx.stop_propagation();
                             } else if event.keystroke.key == "a" {
                                 add_file(&weak_weltall, window, cx);
+                                cx.stop_propagation();
+                            } else if event.keystroke.key == "r" {
+                                rename_file(&weak_weltall, window, cx);
+                                cx.stop_propagation();
+                            } else if event.keystroke.key == "d" {
+                                delete_file(&weak_weltall, window, cx);
                                 cx.stop_propagation();
                             }
                         }
@@ -681,17 +710,61 @@ fn add_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
         this.on_dialog_cancel = cancel_new_file;
         window.open_dialog(cx, move |dialog, _, _| {
             dialog.child(
-                v_flex().gap_2()
-                .child("Create empty file")
-                .child(Input::new(&file_state))
-                .child(
-                    h_flex().text_xs()
-                    .child("Press ")
-                    .child(Kbd::new(Keystroke { modifiers: Modifiers::default(), key: "enter".to_string(), key_char: None }))
-                    .child(" to commit")
-                    .child(Kbd::new(Keystroke { modifiers: Modifiers::default(), key: "escape".to_string(), key_char: None }))
-                    .child(" to close.")
-                )
+                v_flex()
+                    .gap_2()
+                    .child("Create empty file")
+                    .child(Input::new(&file_state))
+                    .child(
+                        h_flex()
+                            .text_xs()
+                            .child("Press ")
+                            .child(Kbd::new(Keystroke {
+                                modifiers: Modifiers::default(),
+                                key: "enter".to_string(),
+                                key_char: None,
+                            }))
+                            .child(" to commit")
+                            .child(Kbd::new(Keystroke {
+                                modifiers: Modifiers::default(),
+                                key: "escape".to_string(),
+                                key_char: None,
+                            }))
+                            .child(" to close."),
+                    ),
+            )
+        });
+    })
+    .ok();
+}
+fn add_directory(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    this.update(cx, |this, cx| {
+        let file_state = this.new_file_state.clone();
+        this.in_dialog = true;
+        this.on_dialog_commit = commit_new_dir;
+        this.on_dialog_cancel = cancel_new_dir;
+        window.open_dialog(cx, move |dialog, _, _| {
+            dialog.child(
+                v_flex()
+                    .gap_2()
+                    .child("Create new directory")
+                    .child(Input::new(&file_state))
+                    .child(
+                        h_flex()
+                            .text_xs()
+                            .child("Press ")
+                            .child(Kbd::new(Keystroke {
+                                modifiers: Modifiers::default(),
+                                key: "enter".to_string(),
+                                key_char: None,
+                            }))
+                            .child(" to commit")
+                            .child(Kbd::new(Keystroke {
+                                modifiers: Modifiers::default(),
+                                key: "escape".to_string(),
+                                key_char: None,
+                            }))
+                            .child(" to close."),
+                    ),
             )
         });
     })
@@ -701,28 +774,256 @@ fn commit_new_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App
     window.close_all_dialogs(cx);
     this.update(cx, |this, cx| {
         this.in_dialog = false;
-        let text = this.new_file_state.read_with(cx, |state, _| {
-            state.text().to_string()
-        });
-        this.new_file_state.update(cx, |state,cx| {
+        let text = this
+            .new_file_state
+            .read_with(cx, |state, _| state.text().to_string());
+        this.new_file_state.update(cx, |state, cx| {
             state.clean(window, cx);
         });
         if text.is_empty() {
             return;
         }
         let current_path = this.current_directory.join(text);
-        File::create_new(current_path).expect("success");
-    }).ok();
+        let res = File::create_new(current_path);
+        match res {
+            Ok(_) => window.push_notification("file created", cx),
+            Err(_) => {
+                window.push_notification((NotificationType::Error, "Failed to create file."), cx)
+            }
+        }
+    })
+    .ok();
     refresh_file_list(this, window, cx);
 }
 fn cancel_new_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
     window.close_all_dialogs(cx);
     this.update(cx, |this, cx| {
         this.in_dialog = false;
-        this.new_file_state.update(cx, |state,cx| {
+        this.new_file_state.update(cx, |state, cx| {
             state.clean(window, cx);
         });
-    }).ok();
+    })
+    .ok();
+}
+
+fn commit_new_dir(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    window.close_all_dialogs(cx);
+    this.update(cx, |this, cx| {
+        this.in_dialog = false;
+        let text = this
+            .new_file_state
+            .read_with(cx, |state, _| state.text().to_string());
+        this.new_file_state.update(cx, |state, cx| {
+            state.clean(window, cx);
+        });
+        if text.is_empty() {
+            return;
+        }
+        let current_path = this.current_directory.join(text);
+        let res = std::fs::create_dir(current_path);
+        match res {
+            Ok(_) => window.push_notification("directory created", cx),
+            Err(_) => window
+                .push_notification((NotificationType::Error, "Failed to create directory."), cx),
+        }
+        // File::create_new(current_path).expect("success");
+    })
+    .ok();
+    refresh_file_list(this, window, cx);
+}
+fn cancel_new_dir(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    window.close_all_dialogs(cx);
+    this.update(cx, |this, cx| {
+        this.in_dialog = false;
+        this.new_file_state.update(cx, |state, cx| {
+            state.clean(window, cx);
+        });
+    })
+    .ok();
+}
+
+fn rename_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    this.update(cx, |this, cx| {
+        let maybe_ix = this.file_list.read_with(cx, |state, _| {
+            state
+                .right_clicked_index()
+                .map(|ix| (ix.row, state.delegate().matched_items[ix.row].name.clone()))
+        });
+        let Some((ix, current_name)) = maybe_ix else {
+           return; 
+        };
+        this.new_file_state.update(cx, |entity, cx| {
+            entity.insert(current_name.clone(), window, cx);
+        });
+        let file_state = this.new_file_state.clone();
+        this.in_dialog = true;
+        this.on_dialog_commit = commit_rename_file;
+        this.on_dialog_cancel = cancel_rename_file;
+        window.open_dialog(cx, move |dialog, _, _| {
+            dialog.child(
+                v_flex()
+                    .gap_2()
+                    .child("Rename ".to_string() + &current_name)
+                    .child(Input::new(&file_state))
+                    .child(
+                        h_flex()
+                            .text_xs()
+                            .child("Press ")
+                            .child(Kbd::new(Keystroke {
+                                modifiers: Modifiers::default(),
+                                key: "enter".to_string(),
+                                key_char: None,
+                            }))
+                            .child(" to commit")
+                            .child(Kbd::new(Keystroke {
+                                modifiers: Modifiers::default(),
+                                key: "escape".to_string(),
+                                key_char: None,
+                            }))
+                            .child(" to close."),
+                    ),
+            )
+        });
+    })
+    .ok();
+}
+
+fn commit_rename_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    window.close_all_dialogs(cx);
+    this.update(cx, |this, cx| {
+        this.in_dialog = false;
+        let maybe_ix = this.file_list.read_with(cx, |state, _| {
+            state
+                .right_clicked_index()
+                .map(|ix| (ix.row, state.delegate().matched_items[ix.row].name.clone()))
+        });
+        let Some((_, current_name)) = maybe_ix else {
+           return; 
+        };
+        let text = this
+            .new_file_state
+            .read_with(cx, |state, _| state.text().to_string());
+        this.new_file_state.update(cx, |state, cx| {
+            state.clean(window, cx);
+        });
+        if text.is_empty() {
+            return;
+        }
+        let current_path = this.current_directory.join(current_name);
+        let new_path = this.current_directory.join(text);
+
+        let res = std::fs::rename(current_path, new_path);
+        match res {
+            Ok(_) => window.push_notification("file renamed", cx),
+            Err(_) => {
+                window.push_notification((NotificationType::Error, "Failed to rename file."), cx)
+            }
+        }
+    })
+    .ok();
+    refresh_file_list(this, window, cx);
+}
+fn cancel_rename_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    window.close_all_dialogs(cx);
+    this.update(cx, |this, cx| {
+        this.in_dialog = false;
+        this.new_file_state.update(cx, |state, cx| {
+            state.clean(window, cx);
+        });
+    })
+    .ok();
+}
+fn delete_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    this.update(cx, |this, cx| {
+        let maybe_ix = this.file_list.read_with(cx, |state, _| {
+            let selected = state.selected_indices(cx);
+            // if selected.is_empty()
+            state
+                .right_clicked_index()
+                .map(|ix| (ix.row, state.delegate().matched_items[ix.row].name.clone()))
+        });
+        let Some((_, current_name)) = maybe_ix else {
+           return; 
+        };
+        this.new_file_state.update(cx, |entity, cx| {
+            entity.insert(current_name.clone(), window, cx);
+        });
+        // let file_state = this.new_file_state.clone();
+        this.in_dialog = true;
+        this.on_dialog_commit = commit_delete_file;
+        this.on_dialog_cancel = cancel_dialog;
+        window.open_dialog(cx, move |dialog, _, _| {
+            dialog.child(
+                v_flex()
+                    .gap_2()
+                    .child("Delete ".to_string() + &current_name + " ?")
+                    .child(
+                        h_flex()
+                            .text_xs()
+                            .child("Press ")
+                            .child(Kbd::new(Keystroke {
+                                modifiers: Modifiers::default(),
+                                key: "enter".to_string(),
+                                key_char: None,
+                            }))
+                            .child(" to commit")
+                            .child(Kbd::new(Keystroke {
+                                modifiers: Modifiers::default(),
+                                key: "escape".to_string(),
+                                key_char: None,
+                            }))
+                            .child(" to close."),
+                    ),
+            )
+        });
+    })
+    .ok();
+}
+
+fn commit_delete_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    window.close_all_dialogs(cx);
+    this.update(cx, |this, cx| {
+        this.in_dialog = false;
+        let maybe_ix = this.file_list.read_with(cx, |state, _| {
+            state
+                .right_clicked_index()
+                .map(|ix| (ix.row, state.delegate().matched_items[ix.row].name.clone()))
+        });
+        let Some((_, current_name)) = maybe_ix else {
+           return; 
+        };
+        // let text = this
+        //     .new_file_state
+        //     .read_with(cx, |state, _| state.text().to_string());
+        // this.new_file_state.update(cx, |state, cx| {
+        //     state.clean(window, cx);
+        // });
+        // if text.is_empty() {
+        //     return;
+        // }
+        let current_path = this.current_directory.join(current_name);
+
+        let res = std::fs::remove_file(current_path);
+        match res {
+            Ok(_) => window.push_notification("file removed", cx),
+            Err(_) => {
+                window.push_notification((NotificationType::Error, "Failed to remove file."), cx)
+            }
+        }
+    })
+    .ok();
+    refresh_file_list(this, window, cx);
+}
+
+fn cancel_dialog(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    window.close_all_dialogs(cx);
+    this.update(cx, |this, cx| {
+        this.in_dialog = false;
+        this.new_file_state.update(cx, |state, cx| {
+            state.clean(window, cx);
+        });
+    })
+    .ok();
 }
 
 fn refresh_file_list(weak_weltall: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
@@ -730,19 +1031,19 @@ fn refresh_file_list(weak_weltall: &WeakEntity<Weltall>, window: &mut Window, cx
         .update(cx, |this, cx| {
             let file_list = this.file_list.clone();
 
-                let current_path = this.current_directory.clone();
-                cx.spawn_in(window, async move |_this, cx| {
-                    let xs = get_file_items(&current_path);
-                    file_list
-                        .update_in(cx, |state, window, cx| {
-                            state.delegate_mut()._items = xs;
-                            state.delegate_mut().clone_items();
-                            state.set_right_clicked_index(None, window, cx);
-                            cx.notify();
-                        })
-                        .ok();
-                })
-                .detach();
+            let current_path = this.current_directory.clone();
+            cx.spawn_in(window, async move |_this, cx| {
+                let xs = get_file_items(&current_path);
+                file_list
+                    .update_in(cx, |state, window, cx| {
+                        state.delegate_mut()._items = xs;
+                        state.delegate_mut().clone_items();
+                        state.set_right_clicked_index(None, window, cx);
+                        cx.notify();
+                    })
+                    .ok();
+            })
+            .detach();
         })
         .ok();
 }
