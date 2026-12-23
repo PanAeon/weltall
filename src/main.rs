@@ -48,6 +48,7 @@ struct Weltall {
     show_parent: bool,
     show_help: bool,
     show_search: bool,
+    in_search: bool,
     current_tab_idx: usize,
     kbd_state: KbdState,
     current_directory: PathBuf,
@@ -281,7 +282,8 @@ fn main() {
                 };
                 let list_state = cx.new(|cx| ListState::new(delegate, window, cx));
                 let fl_delegate = FileListDelegate {
-                    items: get_file_items(&current_directory),
+                    _items: get_file_items(&current_directory),
+                    matched_items: get_file_items(&current_directory),
                     selected_index: None,
                 };
                 let fl_state = cx.new(|cx| ListState::new(fl_delegate, window, cx).multiple(true)); // searchable..
@@ -295,6 +297,7 @@ fn main() {
                     show_parent: true,
                     show_help: false,
                     show_search: false,
+                    in_search: false,
                     kbd_state: KbdState::Normal,
                     current_tab_idx: 0,
                     parent_directory_list: list_state,
@@ -307,17 +310,28 @@ fn main() {
                 let weak_weltall = view.downgrade();
 
                 cx.intercept_keystrokes(move |event, window, cx| {
-                    let kbd_state = weak_weltall
-                        .read_with(cx, |state, _| state.kbd_state)
+                    let (kbd_state, in_search) = weak_weltall
+                        .read_with(cx, |state, _| (state.kbd_state, state.in_search))
                         .ok()
                         .expect("ok");
+                    if in_search {
+                        // trap only esc, and enter..
+                        if event.keystroke.key == "escape" {
+                            abort_search(&weak_weltall, window, cx);
+                            cx.stop_propagation();
+                        } else if event.keystroke.key == "enter" {
+                            commit_search(&weak_weltall, window, cx);
+                            cx.stop_propagation();
+                        }
+                        return;
+                    }
                     match kbd_state {
                         KbdState::Normal => {
                             if event.keystroke.key == "g" && event.keystroke.modifiers.shift {
                                 weak_weltall
                                     .update(cx, |state, cx| {
                                         state.file_list.update(cx, |state, cx| {
-                                            let num_items = state.delegate().items.len();
+                                            let num_items = state.delegate().matched_items.len();
                                             let idx = base::IndexPath {
                                                 section: 0,
                                                 row: num_items - 1,
@@ -354,20 +368,28 @@ fn main() {
                                 cx.stop_propagation();
                             } else if event.keystroke.key == "h" {
                                 go_back(&weak_weltall, window, cx);
+                                cx.stop_propagation();
                             } else if event.keystroke.key == "l" {
                                 go_forward(&weak_weltall, window, cx);
+                                cx.stop_propagation();
                             } else if event.keystroke.key == "j" {
                                 go_down(&weak_weltall, window, cx);
+                                cx.stop_propagation();
                             } else if event.keystroke.key == "k" {
                                 go_up(&weak_weltall, window, cx);
+                                cx.stop_propagation();
                             } else if event.keystroke.key == "space" {
                                 select_item(&weak_weltall, window, cx);
+                                cx.stop_propagation();
                             } else if event.keystroke.key == "/" {
                                 toggle_search(&weak_weltall, window, cx);
+                                cx.stop_propagation();
                             } else if event.keystroke.key == "?" {
                                 show_help(&weak_weltall, window, cx);
+                                cx.stop_propagation();
                             } else if event.keystroke.key == "q" {
                                 quit(&weak_weltall, window, cx);
+                                cx.stop_propagation();
                             }
                         }
                         KbdState::GPressed => {
@@ -454,10 +476,11 @@ fn go_back(weak_weltall: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App
                     let xs = get_file_items(&current_path);
                     file_list
                         .update_in(cx, |state, window, cx| {
-                            state.delegate_mut().items = xs;
+                            state.delegate_mut()._items = xs;
+                            state.delegate_mut().clone_items();
                             let prev = state
                                 .delegate()
-                                .items
+                                ._items
                                 .iter()
                                 .enumerate()
                                 .find(|(_, x)| x.name == prev_dir);
@@ -503,7 +526,7 @@ fn go_forward(weak_weltall: &WeakEntity<Weltall>, window: &mut Window, cx: &mut 
             let maybe_dir = this.file_list.read_with(cx, |state, _| {
                 state
                     .right_clicked_index()
-                    .map(|idx| state.delegate().items[idx.row].clone())
+                    .map(|idx| state.delegate().matched_items[idx.row].clone())
                     .filter(|x| x.is_dir)
             });
 
@@ -521,7 +544,8 @@ fn go_forward(weak_weltall: &WeakEntity<Weltall>, window: &mut Window, cx: &mut 
                     let xs = get_file_items(&current_path);
                     file_list
                         .update_in(cx, |state, window, cx| {
-                            state.delegate_mut().items = xs;
+                            state.delegate_mut()._items = xs;
+                            state.delegate_mut().clone_items();
                             state.set_right_clicked_index(None, window, cx);
                             cx.notify();
                         })
@@ -536,7 +560,7 @@ fn go_down(weak_weltall: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App
     weak_weltall
         .update(cx, |this, cx| {
             this.file_list.update(cx, |state, cx| {
-                let num_items = state.delegate().items.len();
+                let num_items = state.delegate().matched_items.len();
                 // state.selected_indices(cx)
                 if let Some(idx) = state.right_clicked_index() {
                     let idx = idx.row((num_items - 1).min(idx.row + 1));
@@ -605,19 +629,29 @@ fn toggle_search(weak_weltall: &WeakEntity<Weltall>, window: &mut Window, cx: &m
         .update(cx, |this, cx| {
             this.show_search = !this.show_search;
             let searchable = this.show_search;
+            this.in_search = this.show_search;
             this.file_list.update(cx, |state, cx| {
                 state.set_searchable(searchable, cx);
                 if searchable {
                     state.focus(window, cx);
+                } else {
+                    state.set_query("", window, cx);
                 }
                 cx.notify();
             });
             // this.search_state.focus_handle(cx).focus(window, cx);
             // this.search_focus.focus(window, cx);
-            println!("focusing...");
             cx.notify();
         })
         .ok();
+}
+fn abort_search(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    toggle_search(this, window, cx);
+}
+fn commit_search(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    this.update(cx, |this, cx| {
+        this.in_search = false;
+    }).ok();
 }
 fn show_help(_this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
     window.open_dialog(cx, move |dialog, _, _| dialog.child("help dialog"));

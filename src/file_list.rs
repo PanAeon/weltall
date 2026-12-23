@@ -57,12 +57,16 @@ impl RenderOnce for FileListItem {
 
 
 pub struct FileListDelegate {
-    pub items: Vec<FileItem>,
+    pub _items: Vec<FileItem>,
+    pub matched_items: Vec<FileItem>,
     
     pub selected_index: Option<IndexPath>,
 }
 
 impl FileListDelegate {
+    pub fn clone_items(&mut self) {
+        self.matched_items = self._items.clone();
+    }
     fn render_file_size(item: &FileItem) -> String {
         let size = item.size;
 
@@ -99,7 +103,7 @@ impl ListDelegate for FileListDelegate {
     type Item = ListItem;
 
     fn items_count(&self, _section: usize, _cx: &App) -> usize {
-        self.items.len()
+        self.matched_items.len()
     }
 
     fn render_item(
@@ -108,7 +112,7 @@ impl ListDelegate for FileListDelegate {
         _window: &mut Window,
         _cx: &mut Context<'_, ListState<Self>>,
     ) -> Option<Self::Item> {
-        let item = self.items.get(ix.row)?;
+        let item = self.matched_items.get(ix.row)?;
         let icon = if item.is_dir {
             IconName::Folder
         } else {
@@ -166,6 +170,12 @@ impl ListDelegate for FileListDelegate {
         _: &mut Window,
         _: &mut Context<ListState<Self>>,
     ) -> Task<()> {
+        self.matched_items.clear();
+        for i in &self._items {
+            if i.name.contains(query) {
+                self.matched_items.push(i.clone()); // maybe better use Rc<item>,...
+            }
+        }
         // self.prepare(query.to_owned());
         Task::ready(())
     }
