@@ -5,7 +5,7 @@ use crate::{
 use gpui_kit::{
     Entity, Role,
     assets::IconName,
-    base::{Tabs, h_flex, v_flex},
+    base::{IndexPath, Tabs, h_flex, v_flex},
     component::{
         Root, Sizable, Theme, ThemeMode, ThemeRegistry, TitleBar, WindowExt,
         breadcrumb::Breadcrumb,
@@ -29,10 +29,22 @@ use std::{fs, os::unix::fs::MetadataExt};
 mod directory_list;
 mod file_list;
 
+// a bit ugly, but might work
+#[derive(Clone, Copy)]
+enum KbdState {
+    Normal,
+    GPressed,
+    MPressed,
+    QuotePressed,
+    CPressed,
+}
+
 struct Weltall {
     show_parent: bool,
     show_help: bool,
+    show_search: bool,
     current_tab_idx: usize,
+    kbd_state: KbdState,
     current_directory: PathBuf,
     parent_directory_list: Entity<ListState<ParentDirListDelegate>>,
     file_list: Entity<ListState<FileListDelegate>>,
@@ -49,15 +61,17 @@ impl Render for Weltall {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
             .id("weltall")
-            .track_focus(&cx.focus_handle())
+            // .track_focus(&cx.focus_handle())
             // .track_focus(&self.focus_handle)
-            .on_action(cx.listener(|this, _: &GoBack, _window, cx| {
+            .on_action(cx.listener(|this, _: &GoBack, window, cx| {
                 let file_list = this.file_list.clone();
                 let parent_directory_list = this.parent_directory_list.clone();
 
+                let prev_dir = this.current_directory.iter().last().expect("ok");
+                let prev_dir = prev_dir.to_str().expect("ok").to_string();
                 if this.current_directory.pop() {
                     let current_path = this.current_directory.clone();
-                    cx.spawn(async move |this, cx| {
+                    cx.spawn_in(window, async move |this, cx| {
                         let mut parent_directory = current_path.clone();
                         if parent_directory.pop() {
                             let xs = get_parent_entries(&parent_directory);
@@ -72,10 +86,39 @@ impl Render for Weltall {
                             });
                         }
                         let xs = get_file_items(&current_path);
-                        file_list.update(cx, |state, cx| {
-                            state.delegate_mut().items = xs;
-                            cx.notify();
-                        });
+                        file_list
+                            .update_in(cx, |state, window, cx| {
+                                state.delegate_mut().items = xs;
+                                let prev = state
+                                    .delegate()
+                                    .items
+                                    .iter()
+                                    .enumerate()
+                                    .find(|(_, x)| x.name == prev_dir);
+                                if let Some((idx, _)) = prev {
+                                    state.set_right_clicked_index(
+                                        Some(IndexPath {
+                                            section: 0,
+                                            row: idx,
+                                            column: 0,
+                                        }),
+                                        window,
+                                        cx,
+                                    );
+                                    state.scroll_to_item(
+                                        IndexPath {
+                                            section: 0,
+                                            row: idx,
+                                            column: 0,
+                                        },
+                                        ScrollStrategy::Top,
+                                        window,
+                                        cx,
+                                    );
+                                }
+                                cx.notify();
+                            })
+                            .ok();
                         // if this.is_upgradable() {
                         //     let weltall = this.upgrade().expect("ok");
                         // }
@@ -86,9 +129,11 @@ impl Render for Weltall {
             .on_action(cx.listener(|this, _: &GoDown, window, cx| {
                 this.file_list.update(cx, |state, cx| {
                     let num_items = state.delegate().items.len();
+                    // state.selected_indices(cx)
                     if let Some(idx) = state.right_clicked_index() {
                         let idx = idx.row((num_items - 1).min(idx.row + 1));
                         state.set_right_clicked_index(Some(idx), window, cx);
+                        state.scroll_to_item(idx, ScrollStrategy::Bottom, window, cx);
                     } else {
                         let idx = base::IndexPath {
                             section: 0,
@@ -96,6 +141,7 @@ impl Render for Weltall {
                             column: 0,
                         };
                         state.set_right_clicked_index(Some(idx), window, cx);
+                        state.scroll_to_item(idx, ScrollStrategy::Bottom, window, cx);
                     }
                     cx.notify();
                 });
@@ -106,6 +152,7 @@ impl Render for Weltall {
                         if idx.row > 0 {
                             let idx = idx.row(idx.row - 1);
                             state.set_right_clicked_index(Some(idx), window, cx);
+                            state.scroll_to_item(idx, ScrollStrategy::Top, window, cx);
                         }
                     } else {
                         let idx = base::IndexPath {
@@ -114,11 +161,12 @@ impl Render for Weltall {
                             column: 0,
                         };
                         state.set_right_clicked_index(Some(idx), window, cx);
+                        state.scroll_to_item(idx, ScrollStrategy::Top, window, cx);
                     }
                     cx.notify();
                 });
             }))
-            .on_action(cx.listener(|this, _: &GoInto, _window, cx| {
+            .on_action(cx.listener(|this, _: &GoInto, window, cx| {
                 let file_list = this.file_list.clone();
                 let parent_directory_list = this.parent_directory_list.clone();
 
@@ -133,7 +181,7 @@ impl Render for Weltall {
                     let parent_directory = this.current_directory.clone();
                     this.current_directory.push(dir.name);
                     let current_path = this.current_directory.clone();
-                    cx.spawn(async move |_this, cx| {
+                    cx.spawn_in(window, async move |_this, cx| {
                         // let mut parent_directory = current_path.clone();
                         let xs = get_parent_entries(&parent_directory);
                         parent_directory_list.update(cx, |state, cx| {
@@ -141,16 +189,42 @@ impl Render for Weltall {
                             cx.notify();
                         });
                         let xs = get_file_items(&current_path);
-                        file_list.update(cx, |state, cx| {
-                            state.delegate_mut().items = xs;
-                            cx.notify();
-                        });
+                        file_list
+                            .update_in(cx, |state, window, cx| {
+                                state.delegate_mut().items = xs;
+                                state.set_right_clicked_index(None, window, cx);
+                                cx.notify();
+                            })
+                            .ok();
                         // if this.is_upgradable() {
                         //     let weltall = this.upgrade().expect("ok");
                         // }
                     })
                     .detach();
                 }
+            }))
+            .on_action(cx.listener(|this, _: &SelectItem, window, cx| {
+                this.file_list.update(cx, |state, cx| {
+                    let mut xs = state.selected_indices(cx);
+                    if let Some(idx) = state.right_clicked_index() {
+                        if xs.contains(&idx) {
+                            xs.retain(|x| *x != idx);
+                            state.set_selected_indices(xs, window, cx);
+                        } else {
+                            xs.push(idx);
+                            state.set_selected_indices(xs, window, cx);
+                        }
+                        cx.notify();
+                    }
+                });
+            }))
+            .on_action(cx.listener(|this, _: &ToggleSearch, window, cx| {
+                this.show_search = !this.show_search;
+                let searchable = this.show_search;
+                this.file_list.update(cx, |state, cx| {
+                    state.set_searchable(searchable, cx);
+                    cx.notify();
+                });
             }))
             .size_full()
             .child(
@@ -159,7 +233,7 @@ impl Render for Weltall {
                         div()
                             .flex()
                             .items_center()
-                            .child(Breadcrumb::new().child("/").child("foo").child("psx")),
+                            .child(self.current_directory.to_str().expect("ok").to_string()), // .child(Breadcrumb::new().child("/").child("foo").child("psx")),
                     )
                     .child(
                         div()
@@ -281,6 +355,7 @@ where
             is_dir: dir_entry.file_type().expect("ok").is_dir(),
         });
     }
+    res.sort_by(|x, y| y.is_dir.cmp(&x.is_dir).then(x.name.cmp(&y.name)));
     res
 }
 
@@ -301,10 +376,24 @@ where
             mod_date: metadata.mtime(),
         });
     }
+    res.sort_by(|x, y| y.is_dir.cmp(&x.is_dir).then(x.name.cmp(&y.name)));
     res
 }
 
-actions!(weltall, [GoBack, GoInto, GoUp, GoDown, Halp]);
+actions!(
+    weltall,
+    [
+        GoBack,
+        GoInto,
+        GoUp,
+        GoDown,
+        ToggleSearch,
+        SelectItem,
+        CreateFile,
+        CreateDirectory,
+        Halp
+    ]
+);
 
 fn main() {
     gpui_kit::application()
@@ -327,19 +416,22 @@ fn main() {
             });
 
             cx.bind_keys([
+                KeyBinding::new("a", CreateFile, None),
+                KeyBinding::new("A", CreateDirectory, None),
                 KeyBinding::new("h", GoBack, None),
                 KeyBinding::new("j", GoDown, None),
                 KeyBinding::new("k", GoUp, None),
                 KeyBinding::new("l", GoInto, None),
+                KeyBinding::new("space", SelectItem, None),
+                KeyBinding::new("/", ToggleSearch, None),
                 KeyBinding::new("?", Halp, None),
             ]);
 
             let current_directory = std::env::current_dir().expect("in a directory");
-            // parent_directory.pop(); // FIXME: may be empty
 
             gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
                 let mut parent_directory = current_directory.clone();
-                parent_directory.pop();
+                parent_directory.pop(); // FIXME: may be empty
                 let delegate = ParentDirListDelegate {
                     items: get_parent_entries(&parent_directory),
                     selected_index: None,
@@ -349,17 +441,118 @@ fn main() {
                     items: get_file_items(&current_directory),
                     selected_index: None,
                 };
-                let fl_state = cx.new(|cx| ListState::new(fl_delegate, window, cx).multiple(true));
+                let fl_state = cx.new(|cx| ListState::new(fl_delegate, window, cx).multiple(true)); // searchable..
                 let view = cx.new(|_| Weltall {
                     current_directory,
                     show_parent: true,
                     show_help: false,
+                    show_search: false,
+                    kbd_state: KbdState::Normal,
                     current_tab_idx: 0,
                     parent_directory_list: list_state,
                     file_list: fl_state,
                     // focus_handle: FocusHandle::ne(&self, other)
                 });
-                window.focus(&cx.focus_handle(), cx);
+                // window.focus(&cx.focus_handle(), cx);
+                let weak_weltall = view.downgrade();
+
+                cx.intercept_keystrokes(move |event, window, cx| {
+                    let kbd_state = weak_weltall
+                        .read_with(cx, |state, _| state.kbd_state)
+                        .ok()
+                        .expect("ok");
+                    match kbd_state {
+                        KbdState::Normal => {
+                            if event.keystroke.key == "g" && event.keystroke.modifiers.shift {
+                                weak_weltall
+                                    .update(cx, |state, cx| {
+                                        state.file_list.update(cx, |state, cx| {
+                                            let num_items = state.delegate().items.len();
+                                            let idx = base::IndexPath {
+                                                section: 0,
+                                                row: num_items - 1,
+                                                column: 0,
+                                            };
+                                            state.set_right_clicked_index(Some(idx), window, cx);
+                                            state.scroll_to_item(
+                                                idx,
+                                                ScrollStrategy::Bottom,
+                                                window,
+                                                cx,
+                                            );
+                                            cx.notify();
+                                        });
+                                    })
+                                    .ok();
+
+                                cx.stop_propagation();
+                            } else if event.keystroke.key == "g" && !event.keystroke.modifiers.shift
+                            {
+                                weak_weltall
+                                    .update(cx, |state, _| {
+                                        state.kbd_state = KbdState::GPressed;
+                                    })
+                                    .ok();
+                                cx.stop_propagation();
+                            } else if event.keystroke.key == "m" && !event.keystroke.modifiers.shift
+                            {
+                                weak_weltall
+                                    .update(cx, |state, _| {
+                                        state.kbd_state = KbdState::MPressed;
+                                    })
+                                    .ok();
+                                cx.stop_propagation();
+                            }
+                        }
+                        KbdState::GPressed => {
+                            if event.keystroke.key == "g" && !event.keystroke.modifiers.shift {
+                                weak_weltall
+                                    .update(cx, |state, cx| {
+                                        state.file_list.update(cx, |state, cx| {
+                                            // let num_items = state.delegate().items.len();
+                                            let idx = base::IndexPath {
+                                                section: 0,
+                                                row: 0,
+                                                column: 0,
+                                            };
+                                            state.set_right_clicked_index(Some(idx), window, cx);
+                                            state.scroll_to_item(
+                                                idx,
+                                                ScrollStrategy::Bottom,
+                                                window,
+                                                cx,
+                                            );
+                                            cx.notify();
+                                        });
+                                    })
+                                    .ok();
+                            } else {
+                            }
+                            weak_weltall
+                                .update(cx, |state, _| {
+                                    state.kbd_state = KbdState::Normal;
+                                })
+                                .ok();
+                            cx.stop_propagation();
+                        }
+                        KbdState::MPressed => {
+                            todo!()
+                        },
+                        KbdState::QuotePressed => todo!(),
+                        KbdState::CPressed => todo!(),
+                    }
+
+                    // weak_entity.read_with(cx, |state, cx| {
+                    //     // state.
+                    // });
+
+                    // if event.keystroke.key == "escape" {
+                    //     // Handle global escape
+                    //     cx.stop_propagation();
+                    // }
+                })
+                .detach();
+
                 cx.new(|cx| Root::new(view, window, cx))
             })
             .detach_and_log_err(cx);

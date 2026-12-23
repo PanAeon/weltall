@@ -22,8 +22,14 @@ pub struct FileItem {
 #[derive(IntoElement)]
 struct FileListItem {
     base: ListItem,
-    company: Rc<FileItem>,
+    file_item: Rc<FileItem>,
     selected: bool,
+}
+
+impl FileListItem {
+    pub fn new(id: impl Into<ElementId>, file_item: Rc<FileItem>, selected: bool) -> Self {
+        FileListItem { base: ListItem::new(id).selected(selected), file_item, selected }
+    }
 }
 
 impl Selectable for FileListItem {
