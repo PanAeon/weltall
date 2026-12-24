@@ -850,7 +850,7 @@ fn rename_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
                 .map(|ix| (ix.row, state.delegate().matched_items[ix.row].name.clone()))
         });
         let Some((ix, current_name)) = maybe_ix else {
-           return; 
+            return;
         };
         this.new_file_state.update(cx, |entity, cx| {
             entity.insert(current_name.clone(), window, cx);
@@ -898,7 +898,7 @@ fn commit_rename_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut 
                 .map(|ix| (ix.row, state.delegate().matched_items[ix.row].name.clone()))
         });
         let Some((_, current_name)) = maybe_ix else {
-           return; 
+            return;
         };
         let text = this
             .new_file_state
@@ -935,45 +935,53 @@ fn cancel_rename_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut 
 }
 fn delete_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
     this.update(cx, |this, cx| {
-        let maybe_ix = this.file_list.read_with(cx, |state, _| {
-            let selected = state.selected_indices(cx);
-            // if selected.is_empty()
-            state
-                .right_clicked_index()
-                .map(|ix| (ix.row, state.delegate().matched_items[ix.row].name.clone()))
+        let selected = this.file_list.read_with(cx, |state, _| {
+            let mut selected = state.selected_indices(cx);
+            if selected.is_empty() {
+                let ix = state.right_clicked_index();
+                if let Some(ix) = ix {
+                    selected.push(ix);
+                }
+            }
+            selected
+                .iter()
+                .map(|ix| state.delegate().matched_items[ix.row].name.clone())
+                .collect::<Vec<_>>()
         });
-        let Some((_, current_name)) = maybe_ix else {
-           return; 
+        if selected.is_empty() {
+            return;
         };
-        this.new_file_state.update(cx, |entity, cx| {
-            entity.insert(current_name.clone(), window, cx);
-        });
+        // this.new_file_state.update(cx, |entity, cx| {
+        //     entity.insert(current_name.clone(), window, cx);
+        // });
         // let file_state = this.new_file_state.clone();
         this.in_dialog = true;
         this.on_dialog_commit = commit_delete_file;
         this.on_dialog_cancel = cancel_dialog;
         window.open_dialog(cx, move |dialog, _, _| {
+            let msg = if selected.len() == 1 {
+                format!("Delete '{}' ?", selected[0])
+            } else {
+                format!("Delete {} files?", selected.len())
+            };
             dialog.child(
-                v_flex()
-                    .gap_2()
-                    .child("Delete ".to_string() + &current_name + " ?")
-                    .child(
-                        h_flex()
-                            .text_xs()
-                            .child("Press ")
-                            .child(Kbd::new(Keystroke {
-                                modifiers: Modifiers::default(),
-                                key: "enter".to_string(),
-                                key_char: None,
-                            }))
-                            .child(" to commit")
-                            .child(Kbd::new(Keystroke {
-                                modifiers: Modifiers::default(),
-                                key: "escape".to_string(),
-                                key_char: None,
-                            }))
-                            .child(" to close."),
-                    ),
+                v_flex().gap_2().child(msg).child(
+                    h_flex()
+                        .text_xs()
+                        .child("Press ")
+                        .child(Kbd::new(Keystroke {
+                            modifiers: Modifiers::default(),
+                            key: "enter".to_string(),
+                            key_char: None,
+                        }))
+                        .child(" to commit")
+                        .child(Kbd::new(Keystroke {
+                            modifiers: Modifiers::default(),
+                            key: "escape".to_string(),
+                            key_char: None,
+                        }))
+                        .child(" to close."),
+                ),
             )
         });
     })
@@ -984,14 +992,27 @@ fn commit_delete_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut 
     window.close_all_dialogs(cx);
     this.update(cx, |this, cx| {
         this.in_dialog = false;
-        let maybe_ix = this.file_list.read_with(cx, |state, _| {
-            state
-                .right_clicked_index()
-                .map(|ix| (ix.row, state.delegate().matched_items[ix.row].name.clone()))
+        // let maybe_ix = this.file_list.read_with(cx, |state, _| {
+        //     state
+        //         .right_clicked_index()
+        //         .map(|ix| (ix.row, state.delegate().matched_items[ix.row].name.clone()))
+        // });
+        // let Some((_, current_name)) = maybe_ix else {
+        //    return;
+        // };
+        let selected = this.file_list.read_with(cx, |state, _| {
+            let mut selected = state.selected_indices(cx);
+            if selected.is_empty() {
+                let ix = state.right_clicked_index();
+                if let Some(ix) = ix {
+                    selected.push(ix);
+                }
+            }
+            selected
+                .iter()
+                .map(|ix| state.delegate().matched_items[ix.row].name.clone())
+                .collect::<Vec<_>>()
         });
-        let Some((_, current_name)) = maybe_ix else {
-           return; 
-        };
         // let text = this
         //     .new_file_state
         //     .read_with(cx, |state, _| state.text().to_string());
@@ -1001,15 +1022,22 @@ fn commit_delete_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut 
         // if text.is_empty() {
         //     return;
         // }
-        let current_path = this.current_directory.join(current_name);
+        for current_name in selected {
+            let current_path = this.current_directory.join(current_name);
 
-        let res = std::fs::remove_file(current_path);
-        match res {
-            Ok(_) => window.push_notification("file removed", cx),
-            Err(_) => {
-                window.push_notification((NotificationType::Error, "Failed to remove file."), cx)
+            let res = if current_path.is_dir() {
+                std::fs::remove_dir_all(current_path)
+            } else {
+                std::fs::remove_file(current_path)
+            };
+
+            match res {
+                Ok(_) => {},
+                Err(_) => window
+                    .push_notification((NotificationType::Error, "Failed to remove file."), cx),
             }
         }
+        window.push_notification("file(s) removed", cx);
     })
     .ok();
     refresh_file_list(this, window, cx);
