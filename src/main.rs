@@ -48,7 +48,9 @@ enum KbdState {
     QuotePressed,
     CPressed,
 }
-
+struct TabState {
+    current_directory: PathBuf,
+}
 struct Weltall {
     show_parent: bool,
     show_help: bool,
@@ -56,7 +58,8 @@ struct Weltall {
     in_dialog: bool,
     current_tab_idx: usize,
     kbd_state: KbdState,
-    current_directory: PathBuf,
+    tabs: Vec<TabState>,
+    // current_directory: PathBuf,
     parent_directory_list: Entity<ListState<ParentDirListDelegate>>,
     file_list: Entity<ListState<FileListDelegate>>,
     on_dialog_commit: fn(&WeakEntity<Weltall>, &mut Window, &mut App) -> (),
@@ -67,9 +70,18 @@ struct Weltall {
     // focus_handle: FocusHandle
 }
 impl Weltall {
-    fn set_active_tab(&mut self, ix: usize, _: &mut Window, cx: &mut Context<'_, Weltall>) {
+    fn set_active_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<'_, Weltall>) {
         self.current_tab_idx = ix;
+        refresh_file_and_parent_list_strong(self, window, cx);
+        // refresh_file_list(&cx.entity().downgrade(), window, cx);
         cx.notify();
+    }
+
+    fn current_directory(&self) -> &PathBuf {
+        &self.tabs[self.current_tab_idx].current_directory
+    }
+    fn current_directory_mut(&mut self) -> &mut PathBuf {
+        &mut self.tabs[self.current_tab_idx].current_directory
     }
 }
 
@@ -86,7 +98,7 @@ impl Render for Weltall {
                         div()
                             .flex()
                             .items_center()
-                            .child(self.current_directory.to_str().expect("ok").to_string()), // .child(Breadcrumb::new().child("/").child("foo").child("psx")),
+                            .child(self.current_directory().to_str().expect("ok").to_string()), // .child(Breadcrumb::new().child("/").child("foo").child("psx")),
                     )
                     .child(
                         div()
@@ -279,9 +291,9 @@ fn main() {
             //     KeyBinding::new("?", Halp, None),
             // ]);
 
-            let current_directory = std::env::current_dir().expect("in a directory");
 
             gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                let current_directory = std::env::current_dir().expect("in a directory");
                 let mut parent_directory = current_directory.clone();
                 parent_directory.pop(); // FIXME: may be empty
                 let delegate = ParentDirListDelegate {
@@ -299,9 +311,16 @@ fn main() {
                 let new_file_state =
                     cx.new(|cx| InputState::new(window, cx).placeholder("enter file name"));
 
+                let tabs = vec![
+                    TabState { current_directory: current_directory.clone()},
+                    TabState { current_directory: current_directory.clone()},
+                    TabState { current_directory: current_directory.clone()},
+                    TabState { current_directory: current_directory.clone()},
+                    TabState { current_directory: current_directory.clone()},
+                ];
+
                 // let search_focus = cx.focus_handle().tab_stop(true);
                 let view = cx.new(|_| Weltall {
-                    current_directory,
                     show_parent: true,
                     show_help: false,
                     show_search: false,
@@ -313,6 +332,7 @@ fn main() {
                     on_dialog_commit: noop,
                     on_dialog_cancel: noop,
                     new_file_state,
+                    tabs
                     // search_focus,
                     // search_state,
                     // focus_handle: FocusHandle::ne(&self, other)
@@ -421,6 +441,36 @@ fn main() {
                             } else if event.keystroke.key == "d" {
                                 delete_file(&weak_weltall, window, cx);
                                 cx.stop_propagation();
+                            } else if event.keystroke.key == "1" && event.keystroke.modifiers.control {
+                                let weltall = weak_weltall.upgrade().expect("upgradable");
+                                weltall.update(cx, |this, cx| {
+                                    this.set_active_tab(0, window, cx);
+                                });
+                                cx.stop_propagation();
+                            } else if event.keystroke.key == "2" && event.keystroke.modifiers.control {
+                                let weltall = weak_weltall.upgrade().expect("upgradable");
+                                weltall.update(cx, |this, cx| {
+                                    this.set_active_tab(1, window, cx);
+                                });
+                                cx.stop_propagation();
+                            } else if event.keystroke.key == "3" && event.keystroke.modifiers.control {
+                                let weltall = weak_weltall.upgrade().expect("upgradable");
+                                weltall.update(cx, |this, cx| {
+                                    this.set_active_tab(2, window, cx);
+                                });
+                                cx.stop_propagation();
+                            } else if event.keystroke.key == "4" && event.keystroke.modifiers.control {
+                                let weltall = weak_weltall.upgrade().expect("upgradable");
+                                weltall.update(cx, |this, cx| {
+                                    this.set_active_tab(3, window, cx);
+                                });
+                                cx.stop_propagation();
+                            } else if event.keystroke.key == "5" && event.keystroke.modifiers.control {
+                                let weltall = weak_weltall.upgrade().expect("upgradable");
+                                weltall.update(cx, |this, cx| {
+                                    this.set_active_tab(4, window, cx);
+                                });
+                                cx.stop_propagation();
                             }
                         }
                         KbdState::GPressed => {
@@ -486,10 +536,10 @@ fn go_back(weak_weltall: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App
             let file_list = state.file_list.clone();
             let parent_directory_list = state.parent_directory_list.clone();
 
-            let prev_dir = state.current_directory.iter().last().expect("ok");
+            let prev_dir = state.current_directory().iter().last().expect("ok");
             let prev_dir = prev_dir.to_str().expect("ok").to_string();
-            if state.current_directory.pop() {
-                let current_path = state.current_directory.clone();
+            if state.current_directory_mut().pop() {
+                let current_path = state.current_directory().clone();
                 cx.spawn_in(window, async move |_this, cx| {
                     let mut parent_directory = current_path.clone();
                     if parent_directory.pop() {
@@ -562,9 +612,9 @@ fn go_forward(weak_weltall: &WeakEntity<Weltall>, window: &mut Window, cx: &mut 
             });
 
             if let Some(dir) = maybe_dir {
-                let parent_directory = this.current_directory.clone();
-                this.current_directory.push(dir.name);
-                let current_path = this.current_directory.clone();
+                let parent_directory = this.current_directory().clone();
+                this.current_directory_mut().push(dir.name);
+                let current_path = this.current_directory().clone();
                 cx.spawn_in(window, async move |_this, cx| {
                     // let mut parent_directory = current_path.clone();
                     let xs = get_parent_entries(&parent_directory);
@@ -783,7 +833,7 @@ fn commit_new_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App
         if text.is_empty() {
             return;
         }
-        let current_path = this.current_directory.join(text);
+        let current_path = this.current_directory().join(text);
         let res = File::create_new(current_path);
         match res {
             Ok(_) => window.push_notification("file created", cx),
@@ -819,7 +869,7 @@ fn commit_new_dir(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App)
         if text.is_empty() {
             return;
         }
-        let current_path = this.current_directory.join(text);
+        let current_path = this.current_directory().join(text);
         let res = std::fs::create_dir(current_path);
         match res {
             Ok(_) => window.push_notification("directory created", cx),
@@ -909,8 +959,8 @@ fn commit_rename_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut 
         if text.is_empty() {
             return;
         }
-        let current_path = this.current_directory.join(current_name);
-        let new_path = this.current_directory.join(text);
+        let current_path = this.current_directory().join(current_name);
+        let new_path = this.current_directory().join(text);
 
         let res = std::fs::rename(current_path, new_path);
         match res {
@@ -1023,7 +1073,7 @@ fn commit_delete_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut 
         //     return;
         // }
         for current_name in selected {
-            let current_path = this.current_directory.join(current_name);
+            let current_path = this.current_directory().join(current_name);
 
             let res = if current_path.is_dir() {
                 std::fs::remove_dir_all(current_path)
@@ -1054,12 +1104,61 @@ fn cancel_dialog(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) 
     .ok();
 }
 
+// fn refresh_parent_dir_list_strong(this: &Weltall, window: &mut Window, cx: &mut App) {
+//                 let parent_directory = this.current_directory().clone();
+//                 this.current_directory_mut().push(dir.name);
+//                 let current_path = this.current_directory().clone();
+//                 cx.spawn_in(window, async move |_this, cx| {
+//                     // let mut parent_directory = current_path.clone();
+//                     let xs = get_parent_entries(&parent_directory);
+//                     parent_directory_list.update(cx, |state, cx| {
+//                         state.delegate_mut().items = xs;
+//                         cx.notify();
+//                     });
+//                     let xs = get_file_items(&current_path);
+//                     file_list
+//                         .update_in(cx, |state, window, cx| {
+//                             state.delegate_mut()._items = xs;
+//                             state.delegate_mut().clone_items();
+//                             state.set_right_clicked_index(None, window, cx);
+//                             cx.notify();
+//                         })
+//                         .ok();
+//                 })
+//                 .detach();
+// }
+fn refresh_file_and_parent_list_strong(this: &Weltall, window: &mut Window, cx: &mut App) {
+            let file_list = this.file_list.clone();
+            let parent_directory_list = this.parent_directory_list.clone();
+
+            let current_path = this.current_directory().clone();
+            let mut parent_directory = this.current_directory().clone();
+            parent_directory.pop();
+            file_list.update(cx, |state, cx| {
+                state.set_right_clicked_index(None, window, cx);
+            });
+            cx.spawn( async move |cx| {
+                    let xs = get_parent_entries(&parent_directory);
+                    parent_directory_list.update(cx, |state, cx| {
+                        state.delegate_mut().items = xs;
+                        cx.notify();
+                    });
+                let xs = get_file_items(&current_path);
+                file_list
+                    .update(cx, |state, cx| {
+                        state.delegate_mut()._items = xs;
+                        state.delegate_mut().clone_items();
+                        cx.notify();
+                    })
+            })
+            .detach();
+}
 fn refresh_file_list(weak_weltall: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
     weak_weltall
         .update(cx, |this, cx| {
             let file_list = this.file_list.clone();
 
-            let current_path = this.current_directory.clone();
+            let current_path = this.current_directory().clone();
             cx.spawn_in(window, async move |_this, cx| {
                 let xs = get_file_items(&current_path);
                 file_list
