@@ -506,6 +506,10 @@ fn main() {
                                         });
                                     })
                                     .ok();
+                                cx.stop_propagation();
+                            } else if event.keystroke.key == "l" {
+                                go_to_location(&weak_weltall, window, cx);
+                                cx.stop_propagation();
                             } else {
                             }
                             weak_weltall
@@ -1281,6 +1285,74 @@ fn copy_dir_all(src: impl AsRef<Path>, dst: impl AsRef<Path>) -> std::io::Result
     }
     Ok(())
 }
+
+
+fn go_to_location(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    this.update(cx, |this, cx| {
+        this.new_file_state.update(cx, |entity, cx| {
+            entity.clean(window, cx);
+        });
+        let file_state = this.new_file_state.clone();
+        this.in_dialog = true;
+        this.on_dialog_commit = commit_go_to_location;
+        this.on_dialog_cancel = cancel_dialog;
+        window.open_dialog(cx, move |dialog, _, _| {
+            dialog.child(
+                v_flex()
+                    .gap_2()
+                    .child("Go to ")
+                    .child(Input::new(&file_state))
+                    .child(
+                        h_flex()
+                            .text_xs()
+                            .child("Press ")
+                            .child(Kbd::new(Keystroke {
+                                modifiers: Modifiers::default(),
+                                key: "enter".to_string(),
+                                key_char: None,
+                            }))
+                            .child(" to commit")
+                            .child(Kbd::new(Keystroke {
+                                modifiers: Modifiers::default(),
+                                key: "escape".to_string(),
+                                key_char: None,
+                            }))
+                            .child(" to close."),
+                    ),
+            )
+        });
+    })
+    .ok();
+}
+
+fn commit_go_to_location(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    window.close_all_dialogs(cx);
+    this.update(cx, |this, cx| {
+        this.in_dialog = false;
+        let text = this
+            .new_file_state
+            .read_with(cx, |state, _| state.text().to_string());
+        this.new_file_state.update(cx, |state, cx| {
+            state.clean(window, cx);
+        });
+        if text.is_empty() {
+            return;
+        }
+
+        let path = Path::new(&text);
+        
+        if path.is_dir() {
+            *this.current_directory_mut() = PathBuf::from(path);
+        } else {
+                window.push_notification((NotificationType::Error, "Invalid directory"), cx)
+        }
+
+    })
+    .ok();
+    refresh_file_list(this, window, cx);
+}
+
+
 // fn go_somewhere(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
 //     this.update(cx, |this, cx| {
 //     }).ok();
