@@ -59,6 +59,7 @@ struct Weltall {
     current_tab_idx: usize,
     kbd_state: KbdState,
     tabs: Vec<TabState>,
+    yank_buffer: Vec<PathBuf>,
     // current_directory: PathBuf,
     parent_directory_list: Entity<ListState<ParentDirListDelegate>>,
     file_list: Entity<ListState<FileListDelegate>>,
@@ -332,6 +333,7 @@ fn main() {
                     on_dialog_commit: noop,
                     on_dialog_cancel: noop,
                     new_file_state,
+                    yank_buffer: vec![],
                     tabs
                     // search_focus,
                     // search_state,
@@ -440,6 +442,15 @@ fn main() {
                                 cx.stop_propagation();
                             } else if event.keystroke.key == "d" {
                                 delete_file(&weak_weltall, window, cx);
+                                cx.stop_propagation();
+                            } else if event.keystroke.key == "y" {
+                                yank_file(&weak_weltall, window, cx);
+                                cx.stop_propagation();
+                            } else if event.keystroke.key == "p" && event.keystroke.modifiers.shift {
+                                move_file(&weak_weltall, window, cx);
+                                cx.stop_propagation();
+                            } else if event.keystroke.key == "p" && !event.keystroke.modifiers.shift {
+                                copy_file(&weak_weltall, window, cx);
                                 cx.stop_propagation();
                             } else if event.keystroke.key == "1" && event.keystroke.modifiers.control {
                                 let weltall = weak_weltall.upgrade().expect("upgradable");
@@ -1175,6 +1186,101 @@ fn refresh_file_list(weak_weltall: &WeakEntity<Weltall>, window: &mut Window, cx
         .ok();
 }
 fn noop(_this: &WeakEntity<Weltall>, _window: &mut Window, _cx: &mut App) {}
+fn yank_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    this.update(cx, |this, cx| {
+        let selected = this.file_list.read_with(cx, |state, _| {
+            let mut selected = state.selected_indices(cx);
+            if selected.is_empty() {
+                let ix = state.right_clicked_index();
+                if let Some(ix) = ix {
+                    selected.push(ix);
+                }
+            }
+            selected
+                .iter()
+                .map(|ix| state.delegate().matched_items[ix.row].name.clone())
+                .collect::<Vec<_>>()
+        });
+        let num_files = selected.len();
+        if selected.is_empty() {
+            window.push_notification("no files to yank", cx);
+        } else {
+            this.file_list.update(cx, |state, cx|{
+                state.set_selected_index(None, window, cx);
+            });
+            let current_path = this.current_directory();
+            let yanked: Vec<_> = selected.iter().map(|name| current_path.join(name)).collect();
+            this.yank_buffer = yanked;
+            let msg = format!("{} files yanked!", num_files);
+            window.push_notification(msg, cx);
+        }
+    }).ok();
+}
+fn move_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    this.update(cx, |this, cx| {
+        let current_path = this.current_directory();
+        for p in &this.yank_buffer {
+            let name = p.file_name().expect("some name");
+            let dst = current_path.join(name);
+            if p == &dst {
+                continue;
+            }
+            let res = 
+                std::fs::rename(p, dst);
+            match res {
+                Ok(_) => {},
+                Err(_) => { window.push_notification((NotificationType::Error, "Failed to move file."), cx);},
+            }
+        }
+
+        let msg = format!("{} files moved!", this.yank_buffer.len());
+        window.push_notification(msg, cx);
+
+        this.yank_buffer = vec![];
+    }).ok();
+    refresh_file_list(this, window, cx);
+}
+// TODO: async version
+fn copy_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    this.update(cx, |this, cx| {
+        let current_path = this.current_directory();
+
+        for p in &this.yank_buffer {
+            let name = p.file_name().expect("some name");
+            let dst = current_path.join(name);
+            if p == &dst {
+                continue;
+            }
+            let res = if p.is_dir() {
+                copy_dir_all(p, dst)
+            } else {
+                std::fs::copy(p, dst).map(|_| {})
+            };
+            match res {
+                Ok(_) => {},
+                Err(_) => { window.push_notification((NotificationType::Error, "Failed to copy file."), cx);},
+            }
+        }
+
+        let msg = format!("{} files copied!", this.yank_buffer.len());
+        window.push_notification(msg, cx);
+    }).ok();
+    refresh_file_list(this, window, cx);
+}
+
+fn copy_dir_all(src: impl AsRef<Path>, dst: impl AsRef<Path>) -> std::io::Result<()> {
+    fs::create_dir_all(&dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let ty = entry.file_type()?;
+        if ty.is_dir() {
+            copy_dir_all(entry.path(), dst.as_ref().join(entry.file_name()))?;
+        } else {
+            fs::copy(entry.path(), dst.as_ref().join(entry.file_name()))?;
+        }
+    }
+    Ok(())
+}
 // fn go_somewhere(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
 //     this.update(cx, |this, cx| {
 //     }).ok();
