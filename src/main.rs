@@ -292,7 +292,6 @@ fn main() {
             //     KeyBinding::new("?", Halp, None),
             // ]);
 
-
             gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
                 let current_directory = std::env::current_dir().expect("in a directory");
                 let mut parent_directory = current_directory.clone();
@@ -313,11 +312,21 @@ fn main() {
                     cx.new(|cx| InputState::new(window, cx).placeholder("enter file name"));
 
                 let tabs = vec![
-                    TabState { current_directory: current_directory.clone()},
-                    TabState { current_directory: current_directory.clone()},
-                    TabState { current_directory: current_directory.clone()},
-                    TabState { current_directory: current_directory.clone()},
-                    TabState { current_directory: current_directory.clone()},
+                    TabState {
+                        current_directory: current_directory.clone(),
+                    },
+                    TabState {
+                        current_directory: current_directory.clone(),
+                    },
+                    TabState {
+                        current_directory: current_directory.clone(),
+                    },
+                    TabState {
+                        current_directory: current_directory.clone(),
+                    },
+                    TabState {
+                        current_directory: current_directory.clone(),
+                    },
                 ];
 
                 // let search_focus = cx.focus_handle().tab_stop(true);
@@ -334,10 +343,9 @@ fn main() {
                     on_dialog_cancel: noop,
                     new_file_state,
                     yank_buffer: vec![],
-                    tabs
-                    // search_focus,
-                    // search_state,
-                    // focus_handle: FocusHandle::ne(&self, other)
+                    tabs, // search_focus,
+                          // search_state,
+                          // focus_handle: FocusHandle::ne(&self, other)
                 });
                 // window.focus(&cx.focus_handle(), cx);
                 let weak_weltall = view.downgrade();
@@ -406,6 +414,22 @@ fn main() {
                                     })
                                     .ok();
                                 cx.stop_propagation();
+                            } else if event.keystroke.key == "c" && !event.keystroke.modifiers.shift
+                            {
+                                weak_weltall
+                                    .update(cx, |state, _| {
+                                        state.kbd_state = KbdState::CPressed;
+                                    })
+                                    .ok();
+                                cx.stop_propagation();
+                            } else if event.keystroke.key == "'" && !event.keystroke.modifiers.shift
+                            {
+                                weak_weltall
+                                    .update(cx, |state, _| {
+                                        state.kbd_state = KbdState::QuotePressed;
+                                    })
+                                    .ok();
+                                cx.stop_propagation();
                             } else if event.keystroke.key == "h" {
                                 go_back(&weak_weltall, window, cx);
                                 cx.stop_propagation();
@@ -446,37 +470,49 @@ fn main() {
                             } else if event.keystroke.key == "y" {
                                 yank_file(&weak_weltall, window, cx);
                                 cx.stop_propagation();
-                            } else if event.keystroke.key == "p" && event.keystroke.modifiers.shift {
+                            } else if event.keystroke.key == "p" && event.keystroke.modifiers.shift
+                            {
                                 move_file(&weak_weltall, window, cx);
                                 cx.stop_propagation();
-                            } else if event.keystroke.key == "p" && !event.keystroke.modifiers.shift {
+                            } else if event.keystroke.key == "p" && !event.keystroke.modifiers.shift
+                            {
                                 copy_file(&weak_weltall, window, cx);
                                 cx.stop_propagation();
-                            } else if event.keystroke.key == "1" && event.keystroke.modifiers.control {
+                            } else if event.keystroke.key == "1"
+                                && event.keystroke.modifiers.control
+                            {
                                 let weltall = weak_weltall.upgrade().expect("upgradable");
                                 weltall.update(cx, |this, cx| {
                                     this.set_active_tab(0, window, cx);
                                 });
                                 cx.stop_propagation();
-                            } else if event.keystroke.key == "2" && event.keystroke.modifiers.control {
+                            } else if event.keystroke.key == "2"
+                                && event.keystroke.modifiers.control
+                            {
                                 let weltall = weak_weltall.upgrade().expect("upgradable");
                                 weltall.update(cx, |this, cx| {
                                     this.set_active_tab(1, window, cx);
                                 });
                                 cx.stop_propagation();
-                            } else if event.keystroke.key == "3" && event.keystroke.modifiers.control {
+                            } else if event.keystroke.key == "3"
+                                && event.keystroke.modifiers.control
+                            {
                                 let weltall = weak_weltall.upgrade().expect("upgradable");
                                 weltall.update(cx, |this, cx| {
                                     this.set_active_tab(2, window, cx);
                                 });
                                 cx.stop_propagation();
-                            } else if event.keystroke.key == "4" && event.keystroke.modifiers.control {
+                            } else if event.keystroke.key == "4"
+                                && event.keystroke.modifiers.control
+                            {
                                 let weltall = weak_weltall.upgrade().expect("upgradable");
                                 weltall.update(cx, |this, cx| {
                                     this.set_active_tab(3, window, cx);
                                 });
                                 cx.stop_propagation();
-                            } else if event.keystroke.key == "5" && event.keystroke.modifiers.control {
+                            } else if event.keystroke.key == "5"
+                                && event.keystroke.modifiers.control
+                            {
                                 let weltall = weak_weltall.upgrade().expect("upgradable");
                                 weltall.update(cx, |this, cx| {
                                     this.set_active_tab(4, window, cx);
@@ -526,7 +562,20 @@ fn main() {
                             todo!()
                         }
                         KbdState::QuotePressed => todo!(),
-                        KbdState::CPressed => todo!(),
+                        KbdState::CPressed => {
+                            if event.keystroke.key == "p" && !event.keystroke.modifiers.shift {
+                                copy_path(&weak_weltall, window, cx);
+                            } else if event.keystroke.key == "n" {
+                                copy_name(&weak_weltall, window, cx);
+                            } else {
+                            }
+                            weak_weltall
+                                .update(cx, |state, _| {
+                                    state.kbd_state = KbdState::Normal;
+                                })
+                                .ok();
+                            cx.stop_propagation();
+                        }
                     }
 
                     // weak_entity.read_with(cx, |state, cx| {
@@ -1100,7 +1149,7 @@ fn commit_delete_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut 
             };
 
             match res {
-                Ok(_) => {},
+                Ok(_) => {}
                 Err(_) => window
                     .push_notification((NotificationType::Error, "Failed to remove file."), cx),
             }
@@ -1146,30 +1195,29 @@ fn cancel_dialog(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) 
 //                 .detach();
 // }
 fn refresh_file_and_parent_list_strong(this: &Weltall, window: &mut Window, cx: &mut App) {
-            let file_list = this.file_list.clone();
-            let parent_directory_list = this.parent_directory_list.clone();
+    let file_list = this.file_list.clone();
+    let parent_directory_list = this.parent_directory_list.clone();
 
-            let current_path = this.current_directory().clone();
-            let mut parent_directory = this.current_directory().clone();
-            parent_directory.pop();
-            file_list.update(cx, |state, cx| {
-                state.set_right_clicked_index(None, window, cx);
-            });
-            cx.spawn( async move |cx| {
-                    let xs = get_parent_entries(&parent_directory);
-                    parent_directory_list.update(cx, |state, cx| {
-                        state.delegate_mut().items = xs;
-                        cx.notify();
-                    });
-                let xs = get_file_items(&current_path);
-                file_list
-                    .update(cx, |state, cx| {
-                        state.delegate_mut()._items = xs;
-                        state.delegate_mut().clone_items();
-                        cx.notify();
-                    })
-            })
-            .detach();
+    let current_path = this.current_directory().clone();
+    let mut parent_directory = this.current_directory().clone();
+    parent_directory.pop();
+    file_list.update(cx, |state, cx| {
+        state.set_right_clicked_index(None, window, cx);
+    });
+    cx.spawn(async move |cx| {
+        let xs = get_parent_entries(&parent_directory);
+        parent_directory_list.update(cx, |state, cx| {
+            state.delegate_mut().items = xs;
+            cx.notify();
+        });
+        let xs = get_file_items(&current_path);
+        file_list.update(cx, |state, cx| {
+            state.delegate_mut()._items = xs;
+            state.delegate_mut().clone_items();
+            cx.notify();
+        })
+    })
+    .detach();
 }
 fn refresh_file_list(weak_weltall: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
     weak_weltall
@@ -1212,16 +1260,20 @@ fn yank_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
         if selected.is_empty() {
             window.push_notification("no files to yank", cx);
         } else {
-            this.file_list.update(cx, |state, cx|{
+            this.file_list.update(cx, |state, cx| {
                 state.set_selected_index(None, window, cx);
             });
             let current_path = this.current_directory();
-            let yanked: Vec<_> = selected.iter().map(|name| current_path.join(name)).collect();
+            let yanked: Vec<_> = selected
+                .iter()
+                .map(|name| current_path.join(name))
+                .collect();
             this.yank_buffer = yanked;
             let msg = format!("{} files yanked!", num_files);
             window.push_notification(msg, cx);
         }
-    }).ok();
+    })
+    .ok();
 }
 fn move_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
     this.update(cx, |this, cx| {
@@ -1232,11 +1284,12 @@ fn move_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
             if p == &dst {
                 continue;
             }
-            let res = 
-                std::fs::rename(p, dst);
+            let res = std::fs::rename(p, dst);
             match res {
-                Ok(_) => {},
-                Err(_) => { window.push_notification((NotificationType::Error, "Failed to move file."), cx);},
+                Ok(_) => {}
+                Err(_) => {
+                    window.push_notification((NotificationType::Error, "Failed to move file."), cx);
+                }
             }
         }
 
@@ -1244,7 +1297,8 @@ fn move_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
         window.push_notification(msg, cx);
 
         this.yank_buffer = vec![];
-    }).ok();
+    })
+    .ok();
     refresh_file_list(this, window, cx);
 }
 // TODO: async version
@@ -1264,14 +1318,17 @@ fn copy_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
                 std::fs::copy(p, dst).map(|_| {})
             };
             match res {
-                Ok(_) => {},
-                Err(_) => { window.push_notification((NotificationType::Error, "Failed to copy file."), cx);},
+                Ok(_) => {}
+                Err(_) => {
+                    window.push_notification((NotificationType::Error, "Failed to copy file."), cx);
+                }
             }
         }
 
         let msg = format!("{} files copied!", this.yank_buffer.len());
         window.push_notification(msg, cx);
-    }).ok();
+    })
+    .ok();
     refresh_file_list(this, window, cx);
 }
 
@@ -1288,7 +1345,6 @@ fn copy_dir_all(src: impl AsRef<Path>, dst: impl AsRef<Path>) -> std::io::Result
     }
     Ok(())
 }
-
 
 fn go_to_location(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
     this.update(cx, |this, cx| {
@@ -1381,13 +1437,12 @@ fn commit_go_to_location(this: &WeakEntity<Weltall>, window: &mut Window, cx: &m
         }
 
         let path = Path::new(&text);
-        
+
         if path.is_dir() {
             *this.current_directory_mut() = PathBuf::from(path);
         } else {
-                window.push_notification((NotificationType::Error, "Invalid directory"), cx)
+            window.push_notification((NotificationType::Error, "Invalid directory"), cx)
         }
-
     })
     .ok();
     refresh_file_list(this, window, cx);
@@ -1407,11 +1462,7 @@ fn commit_go_to_zoxide(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut
             return;
         }
 
-        let res = Command::new("zoxide")
-            .arg("query")
-            .arg(text)
-            // .arg("query".to_string() + &text)
-            .output();
+        let res = Command::new("zoxide").arg("query").arg(text).output();
 
         match res {
             Ok(output) => {
@@ -1422,22 +1473,78 @@ fn commit_go_to_zoxide(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut
                     if path.is_dir() {
                         *this.current_directory_mut() = PathBuf::from(path);
                     } else {
-                            window.push_notification((NotificationType::Error, "Invalid directory"), cx)
+                        window.push_notification((NotificationType::Error, "Invalid directory"), cx)
                     }
-
                 } else {
                     window.push_notification((NotificationType::Error, "no match found"), cx)
                 }
-            },
-            Err(_) => window.push_notification((NotificationType::Error, "can't execute zoxide"), cx)
+            }
+            Err(_) => {
+                window.push_notification((NotificationType::Error, "can't execute zoxide"), cx)
+            }
         }
-        
-
     })
     .ok();
     refresh_file_list(this, window, cx);
 }
 
+fn copy_path(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    this.update(cx, |this, cx| {
+        let maybe_file = this.file_list.read_with(cx, |state, _| {
+            state
+                .right_clicked_index()
+                .map(|idx| state.delegate().matched_items[idx.row].clone())
+        });
+
+        if let Some(fi) = maybe_file {
+            let full_path = this.current_directory().join(fi.name);
+            let text = full_path.to_str().expect("something");
+
+            let res = Command::new("wl-copy").arg("-o").arg(text).output();
+            match res {
+                Ok(output) => {
+                    if output.status.success() {
+                        window.push_notification((NotificationType::Info, "path copied"), cx)
+                    } else {
+                        window.push_notification((NotificationType::Error, "error returned by wl-copy"), cx)
+                    }
+                }
+                Err(_) => {
+                    window.push_notification((NotificationType::Error, "can't execute wl-copy"), cx)
+                }
+            }
+        }
+    })
+    .ok();
+}
+fn copy_name(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    this.update(cx, |this, cx| {
+        let maybe_file = this.file_list.read_with(cx, |state, _| {
+            state
+                .right_clicked_index()
+                .map(|idx| state.delegate().matched_items[idx.row].clone())
+        });
+
+        if let Some(fi) = maybe_file {
+            let text = fi.name;
+
+            let res = Command::new("wl-copy").arg("-o").arg(text).output();
+            match res {
+                Ok(output) => {
+                    if output.status.success() {
+                        window.push_notification((NotificationType::Info, "name copied"), cx)
+                    } else {
+                        window.push_notification((NotificationType::Error, "error returned by wl-copy"), cx)
+                    }
+                }
+                Err(_) => {
+                    window.push_notification((NotificationType::Error, "can't execute wl-copy"), cx)
+                }
+            }
+        }
+    })
+    .ok();
+}
 
 // fn go_somewhere(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
 //     this.update(cx, |this, cx| {
