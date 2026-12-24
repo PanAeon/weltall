@@ -23,7 +23,7 @@ use gpui_kit::{
         },
     }, prelude::FluentBuilder, *,
 };
-use std::{fs, os::unix::fs::MetadataExt, process::Command};
+use std::{collections::HashMap, fs, os::unix::fs::MetadataExt, process::Command};
 use std::{
     fs::File,
     path::{Path, PathBuf},
@@ -59,6 +59,7 @@ struct Weltall {
     on_dialog_commit: fn(&WeakEntity<Weltall>, &mut Window, &mut App) -> (),
     on_dialog_cancel: fn(&WeakEntity<Weltall>, &mut Window, &mut App) -> (),
     new_file_state: Entity<InputState>,
+    bookmarks: HashMap<String, PathBuf>,
     // search_focus: FocusHandle,
     // search_state: Entity<InputState>,
     // focus_handle: FocusHandle
@@ -336,6 +337,7 @@ fn main() {
                     on_dialog_cancel: noop,
                     new_file_state,
                     yank_buffer: vec![],
+                    bookmarks: HashMap::new(),
                     tabs, // search_focus,
                           // search_state,
                           // focus_handle: FocusHandle::ne(&self, other)
@@ -560,9 +562,27 @@ fn main() {
                             cx.stop_propagation();
                         }
                         KbdState::MPressed => {
-                            todo!()
+                            let key = &event.keystroke.key;
+                            bookmark(key, &weak_weltall, window, cx);
+                            weak_weltall
+                                .update(cx, |state, _| {
+                                    state.kbd_state = KbdState::Normal;
+                                })
+                                .ok();
+
+                            cx.stop_propagation();
                         }
-                        KbdState::QuotePressed => todo!(),
+                        KbdState::QuotePressed => {
+                            let key = &event.keystroke.key;
+                            go_to_bookmark(key, &weak_weltall, window, cx);
+                            weak_weltall
+                                .update(cx, |state, _| {
+                                    state.kbd_state = KbdState::Normal;
+                                })
+                                .ok();
+
+                            cx.stop_propagation();
+                        },
                         KbdState::CPressed => {
                             if event.keystroke.key == "p" && !event.keystroke.modifiers.shift {
                                 copy_path(&weak_weltall, window, cx);
@@ -1555,6 +1575,7 @@ fn scroll_up(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
             let offset = this.scroll_handle().offset().y;
             let total = this.delegate().matched_items.len();
             this.scroll_handle().set_offset(Point::new(Pixels::ZERO,offset + bounds));
+            cx.notify();
             // this.scroll_handle().content_size()
             // println!("viewport bounds: {}", bounds);
             // this.scro
@@ -1571,6 +1592,7 @@ fn scroll_down(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
             let offset = this.scroll_handle().offset().y;
             let total = this.delegate().matched_items.len();
             this.scroll_handle().set_offset(Point::new(Pixels::ZERO,offset - bounds));
+            cx.notify();
             // this.scroll_handle().content_size()
             // println!("viewport bounds: {}", bounds);
             // this.scro
@@ -1578,7 +1600,23 @@ fn scroll_down(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
         });
         // let half_height = this.file_list.viewport_bounds().size.height * 0.5;
         // self.list_state.scroll_by(half_height);
-        cx.notify();
+    }).ok();
+}
+fn bookmark(key: &String, this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    this.update(cx, |this, cx| {
+        this.bookmarks.insert(key.clone(), this.current_directory().clone());
+    }).ok();
+}
+
+fn go_to_bookmark(key: &String, this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    this.update(cx, |this, cx| {
+        if let Some(path) = this.bookmarks.get(key) {
+            *this.current_directory_mut() = path.clone();
+            refresh_file_and_parent_list_strong(this, window, cx);
+            // window.push_notification((NotificationType::Info, "bookmark not found"), cx)
+        } else {
+            window.push_notification((NotificationType::Error, "bookmark not found"), cx)
+        }
     }).ok();
 }
 
