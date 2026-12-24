@@ -245,11 +245,31 @@ where
         let dir_entry = x.expect("ok");
         // dir_entry.path()
         let metadata = dir_entry.metadata().expect("ok");
+        let is_dir = dir_entry.file_type().expect("ok").is_dir();
+        let file_type = if is_dir {
+            "".to_string()
+        } else {
+            let kind = infer::get_from_path(dir_entry.path()).unwrap_or(None);
+                // .expect("file read successfully");
+            if let Some(kind) = kind {
+               kind.mime_type().to_string().replace('/', "-")
+            } else {
+                let guess = mime_guess::from_path(dir_entry.path());
+                if let Some(mime) =  guess.first() {
+                    mime.to_string()
+                } else {
+                   "text-x-generic".to_string()
+                }
+                
+            }
+        };
+        // println!(">> {} - {}", dir_entry.path().to_str().unwrap_or(""), file_type);
         res.push(FileItem {
             name: dir_entry.file_name().into_string().expect("ok"),
-            is_dir: dir_entry.file_type().expect("ok").is_dir(),
+            is_dir,
             size: metadata.size(),
             mod_date: metadata.mtime(),
+            file_type,
         });
     }
     res.sort_by(|x, y| y.is_dir.cmp(&x.is_dir).then(x.name.cmp(&y.name)));
@@ -845,18 +865,14 @@ fn commit_search(this: &WeakEntity<Weltall>, _window: &mut Window, cx: &mut App)
 fn show_help(_this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
     window.open_dialog(cx, move |dialog, _, _| {
         dialog.child(
-            div()
-                .flex()
-                .flex_row()
-                .size_full()
-                .gap_4()
-                .child(
-                    div()
-                      .flex_1()
-                      .gap_2()
-                      .w_0()
-                      .child("Navigation")
-                      .child(h_flex()
+            div().flex().flex_row().size_full().gap_4().child(
+                div()
+                    .flex_1()
+                    .gap_2()
+                    .w_0()
+                    .child("Navigation")
+                    .child(
+                        h_flex()
                             .gap_2()
                             .text_sm()
                             .child(Kbd::new(Keystroke {
@@ -879,9 +895,10 @@ fn show_help(_this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
                                 key: "l".to_string(),
                                 key_char: None,
                             }))
-                            .child("left,down,up,right")
-                        )
-                      .child(h_flex()
+                            .child("left,down,up,right"),
+                    )
+                    .child(
+                        h_flex()
                             .gap_2()
                             .text_sm()
                             .child(Kbd::new(Keystroke {
@@ -889,13 +906,12 @@ fn show_help(_this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
                                 key: "enter".to_string(),
                                 key_char: None,
                             }))
-                            .child("Open file")
-                        )
-                )
-                // .child(div()
-                //    .flex_1()
-                //    .w_0()
-                //    .child("Right column")),
+                            .child("Open file"),
+                    ),
+            ), // .child(div()
+               //    .flex_1()
+               //    .w_0()
+               //    .child("Right column")),
         )
     });
     // weak_weltall.update(cx, |this, cx| {

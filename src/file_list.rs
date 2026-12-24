@@ -15,6 +15,7 @@ use jiff::{tz::TimeZone, Timestamp};
 #[derive(Clone)]
 pub struct FileItem {
     pub name: String,
+    pub file_type: String,
     pub is_dir: bool,
     pub size: u64,
     pub mod_date: i64, //DateTime
@@ -118,6 +119,8 @@ impl ListDelegate for FileListDelegate {
         } else {
             IconName::File
         };
+                                // let path = "/home/vitalii/.local/share/icons/Win10Sur-dark/mimes/48/application-pdf.svg";
+                                // let picture = svg().external_path(path).size_4().text_color(rgb(0xff0000));
         Some(
             ListItem::new(ix).child(
                 h_flex()
@@ -128,7 +131,17 @@ impl ListDelegate for FileListDelegate {
                     .text_sm()
                     .child(
                         h_flex()
-                            .child(icon)
+                            // .child(icon)
+                               // .child(picture)
+                            .when_else(item.is_dir, |x|x.child(icon), |x| {
+                                let base = "/home/vitalii/.local/share/icons/ePapirus/24x24/mimetypes/".to_string();
+                                let path = base + &item.file_type + ".svg";
+                                let path = std::path::Path::new(&path);
+                                // let path = "/home/vitalii/.local/share/icons/Win10Sur-dark/mimes/48/application-pdf.svg";
+                                // println!(">> {}", path);
+                                let picture = img(path).size_4();
+                                x.child(picture)
+                            })
                             .gap_2()
                             .max_w(px(450.))
                             .overflow_x_hidden()
