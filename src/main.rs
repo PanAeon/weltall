@@ -30,7 +30,7 @@ use gpui_kit::{
     prelude::FluentBuilder,
     *,
 };
-use std::{fs, os::unix::fs::MetadataExt};
+use std::{fs, os::unix::fs::MetadataExt, process::Command};
 use std::{
     fs::File,
     path::{Path, PathBuf},
@@ -509,6 +509,9 @@ fn main() {
                                 cx.stop_propagation();
                             } else if event.keystroke.key == "l" {
                                 go_to_location(&weak_weltall, window, cx);
+                                cx.stop_propagation();
+                            } else if event.keystroke.key == "z" {
+                                go_to_zoxide(&weak_weltall, window, cx);
                                 cx.stop_propagation();
                             } else {
                             }
@@ -1325,6 +1328,44 @@ fn go_to_location(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App)
     .ok();
 }
 
+fn go_to_zoxide(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    this.update(cx, |this, cx| {
+        this.new_file_state.update(cx, |entity, cx| {
+            entity.clean(window, cx);
+        });
+        let file_state = this.new_file_state.clone();
+        this.in_dialog = true;
+        this.on_dialog_commit = commit_go_to_zoxide;
+        this.on_dialog_cancel = cancel_dialog;
+        window.open_dialog(cx, move |dialog, _, _| {
+            dialog.child(
+                v_flex()
+                    .gap_2()
+                    .child("Z to ")
+                    .child(Input::new(&file_state))
+                    .child(
+                        h_flex()
+                            .text_xs()
+                            .child("Press ")
+                            .child(Kbd::new(Keystroke {
+                                modifiers: Modifiers::default(),
+                                key: "enter".to_string(),
+                                key_char: None,
+                            }))
+                            .child(" to commit")
+                            .child(Kbd::new(Keystroke {
+                                modifiers: Modifiers::default(),
+                                key: "escape".to_string(),
+                                key_char: None,
+                            }))
+                            .child(" to close."),
+                    ),
+            )
+        });
+    })
+    .ok();
+}
+
 fn commit_go_to_location(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
     window.close_all_dialogs(cx);
     this.update(cx, |this, cx| {
@@ -1346,6 +1387,51 @@ fn commit_go_to_location(this: &WeakEntity<Weltall>, window: &mut Window, cx: &m
         } else {
                 window.push_notification((NotificationType::Error, "Invalid directory"), cx)
         }
+
+    })
+    .ok();
+    refresh_file_list(this, window, cx);
+}
+
+fn commit_go_to_zoxide(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    window.close_all_dialogs(cx);
+    this.update(cx, |this, cx| {
+        this.in_dialog = false;
+        let text = this
+            .new_file_state
+            .read_with(cx, |state, _| state.text().to_string());
+        this.new_file_state.update(cx, |state, cx| {
+            state.clean(window, cx);
+        });
+        if text.is_empty() {
+            return;
+        }
+
+        let res = Command::new("zoxide")
+            .arg("query")
+            .arg(text)
+            // .arg("query".to_string() + &text)
+            .output();
+
+        match res {
+            Ok(output) => {
+                if output.status.success() {
+                    let path = String::from_utf8_lossy(&output.stdout);
+                    let path = path.trim_end();
+                    let path = Path::new(path);
+                    if path.is_dir() {
+                        *this.current_directory_mut() = PathBuf::from(path);
+                    } else {
+                            window.push_notification((NotificationType::Error, "Invalid directory"), cx)
+                    }
+
+                } else {
+                    window.push_notification((NotificationType::Error, "no match found"), cx)
+                }
+            },
+            Err(_) => window.push_notification((NotificationType::Error, "can't execute zoxide"), cx)
+        }
+        
 
     })
     .ok();
