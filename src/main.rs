@@ -3,14 +3,9 @@ use crate::{
     file_list::{FileItem, FileListDelegate},
 };
 use gpui_kit::{
-    Entity, Role,
-    assets::IconName,
-    base::{
-        IndexPath, Tabs, h_flex,
-        input::{InputBaseState, InputMode, InputState},
-        v_flex,
-    },
-    component::{
+    Entity, Role, assets::IconName, base::{
+        IndexPath, ScrollbarHandle, Tabs, h_flex, input::{InputBaseState, InputMode, InputState}, v_flex,
+    }, component::{
         Icon, Root, Sizable, Theme, ThemeMode, ThemeRegistry, TitleBar, WindowExt,
         breadcrumb::Breadcrumb,
         button::{Button, ButtonVariants},
@@ -26,9 +21,7 @@ use gpui_kit::{
             Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader,
             TableRow,
         },
-    },
-    prelude::FluentBuilder,
-    *,
+    }, prelude::FluentBuilder, *,
 };
 use std::{fs, os::unix::fs::MetadataExt, process::Command};
 use std::{
@@ -429,6 +422,14 @@ fn main() {
                                         state.kbd_state = KbdState::QuotePressed;
                                     })
                                     .ok();
+                                cx.stop_propagation();
+                            } else if event.keystroke.key == "u" && event.keystroke.modifiers.control
+                            {
+                                scroll_up(&weak_weltall, window, cx);
+                                cx.stop_propagation();
+                            } else if event.keystroke.key == "d" && event.keystroke.modifiers.control
+                            {
+                                scroll_down(&weak_weltall, window, cx);
                                 cx.stop_propagation();
                             } else if event.keystroke.key == "h" {
                                 go_back(&weak_weltall, window, cx);
@@ -1544,6 +1545,41 @@ fn copy_name(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
         }
     })
     .ok();
+}
+
+fn scroll_up(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    this.update(cx, |this, cx| {
+        this.file_list.update(cx, |this, cx| {
+            let bounds = this.scroll_handle().viewport_bounds().size.height * 0.5;
+            // each elem is approx 15px
+            let offset = this.scroll_handle().offset().y;
+            let total = this.delegate().matched_items.len();
+            this.scroll_handle().set_offset(Point::new(Pixels::ZERO,offset + bounds));
+            // this.scroll_handle().content_size()
+            // println!("viewport bounds: {}", bounds);
+            // this.scro
+
+        });
+
+    }).ok();
+}
+fn scroll_down(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    this.update(cx, |this, cx| {
+        this.file_list.update(cx, |this, cx| {
+            let bounds = this.scroll_handle().viewport_bounds().size.height * 0.5;
+            // each elem is approx 15px
+            let offset = this.scroll_handle().offset().y;
+            let total = this.delegate().matched_items.len();
+            this.scroll_handle().set_offset(Point::new(Pixels::ZERO,offset - bounds));
+            // this.scroll_handle().content_size()
+            // println!("viewport bounds: {}", bounds);
+            // this.scro
+
+        });
+        // let half_height = this.file_list.viewport_bounds().size.height * 0.5;
+        // self.list_state.scroll_by(half_height);
+        cx.notify();
+    }).ok();
 }
 
 // fn go_somewhere(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
