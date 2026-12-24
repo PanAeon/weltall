@@ -3,9 +3,14 @@ use crate::{
     file_list::{FileItem, FileListDelegate},
 };
 use gpui_kit::{
-    Entity, Role, assets::IconName, base::{
-        IndexPath, ScrollbarHandle, Tabs, h_flex, input::{InputBaseState, InputMode, InputState}, v_flex,
-    }, component::{
+    Entity, Role,
+    assets::IconName,
+    base::{
+        IndexPath, ScrollbarHandle, Tabs, h_flex,
+        input::{InputBaseState, InputMode, InputState},
+        v_flex,
+    },
+    component::{
         Icon, Root, Sizable, Theme, ThemeMode, ThemeRegistry, TitleBar, WindowExt,
         breadcrumb::Breadcrumb,
         button::{Button, ButtonVariants},
@@ -21,7 +26,9 @@ use gpui_kit::{
             Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader,
             TableRow,
         },
-    }, prelude::FluentBuilder, *,
+    },
+    prelude::FluentBuilder,
+    *,
 };
 use std::{collections::HashMap, fs, os::unix::fs::MetadataExt, process::Command};
 use std::{
@@ -425,11 +432,13 @@ fn main() {
                                     })
                                     .ok();
                                 cx.stop_propagation();
-                            } else if event.keystroke.key == "u" && event.keystroke.modifiers.control
+                            } else if event.keystroke.key == "u"
+                                && event.keystroke.modifiers.control
                             {
                                 scroll_up(&weak_weltall, window, cx);
                                 cx.stop_propagation();
-                            } else if event.keystroke.key == "d" && event.keystroke.modifiers.control
+                            } else if event.keystroke.key == "d"
+                                && event.keystroke.modifiers.control
                             {
                                 scroll_down(&weak_weltall, window, cx);
                                 cx.stop_propagation();
@@ -444,6 +453,9 @@ fn main() {
                                 cx.stop_propagation();
                             } else if event.keystroke.key == "k" {
                                 go_up(&weak_weltall, window, cx);
+                                cx.stop_propagation();
+                            } else if event.keystroke.key == "enter" {
+                                open_file(&weak_weltall, window, cx);
                                 cx.stop_propagation();
                             } else if event.keystroke.key == "space" {
                                 select_item(&weak_weltall, window, cx);
@@ -582,7 +594,7 @@ fn main() {
                                 .ok();
 
                             cx.stop_propagation();
-                        },
+                        }
                         KbdState::CPressed => {
                             if event.keystroke.key == "p" && !event.keystroke.modifiers.shift {
                                 copy_path(&weak_weltall, window, cx);
@@ -831,7 +843,61 @@ fn commit_search(this: &WeakEntity<Weltall>, _window: &mut Window, cx: &mut App)
     .ok();
 }
 fn show_help(_this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
-    window.open_dialog(cx, move |dialog, _, _| dialog.child("help dialog"));
+    window.open_dialog(cx, move |dialog, _, _| {
+        dialog.child(
+            div()
+                .flex()
+                .flex_row()
+                .size_full()
+                .gap_4()
+                .child(
+                    div()
+                      .flex_1()
+                      .gap_2()
+                      .w_0()
+                      .child("Navigation")
+                      .child(h_flex()
+                            .gap_2()
+                            .text_sm()
+                            .child(Kbd::new(Keystroke {
+                                modifiers: Modifiers::default(),
+                                key: "h".to_string(),
+                                key_char: None,
+                            }))
+                            .child(Kbd::new(Keystroke {
+                                modifiers: Modifiers::default(),
+                                key: "j".to_string(),
+                                key_char: None,
+                            }))
+                            .child(Kbd::new(Keystroke {
+                                modifiers: Modifiers::default(),
+                                key: "k".to_string(),
+                                key_char: None,
+                            }))
+                            .child(Kbd::new(Keystroke {
+                                modifiers: Modifiers::default(),
+                                key: "l".to_string(),
+                                key_char: None,
+                            }))
+                            .child("left,down,up,right")
+                        )
+                      .child(h_flex()
+                            .gap_2()
+                            .text_sm()
+                            .child(Kbd::new(Keystroke {
+                                modifiers: Modifiers::default(),
+                                key: "enter".to_string(),
+                                key_char: None,
+                            }))
+                            .child("Open file")
+                        )
+                )
+                // .child(div()
+                //    .flex_1()
+                //    .w_0()
+                //    .child("Right column")),
+        )
+    });
     // weak_weltall.update(cx, |this, cx| {
     // }).ok();
 }
@@ -1527,7 +1593,10 @@ fn copy_path(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
                     if output.status.success() {
                         window.push_notification((NotificationType::Info, "path copied"), cx)
                     } else {
-                        window.push_notification((NotificationType::Error, "error returned by wl-copy"), cx)
+                        window.push_notification(
+                            (NotificationType::Error, "error returned by wl-copy"),
+                            cx,
+                        )
                     }
                 }
                 Err(_) => {
@@ -1555,7 +1624,10 @@ fn copy_name(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
                     if output.status.success() {
                         window.push_notification((NotificationType::Info, "name copied"), cx)
                     } else {
-                        window.push_notification((NotificationType::Error, "error returned by wl-copy"), cx)
+                        window.push_notification(
+                            (NotificationType::Error, "error returned by wl-copy"),
+                            cx,
+                        )
                     }
                 }
                 Err(_) => {
@@ -1574,15 +1646,15 @@ fn scroll_up(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
             // each elem is approx 15px
             let offset = this.scroll_handle().offset().y;
             let total = this.delegate().matched_items.len();
-            this.scroll_handle().set_offset(Point::new(Pixels::ZERO,offset + bounds));
+            this.scroll_handle()
+                .set_offset(Point::new(Pixels::ZERO, offset + bounds));
             cx.notify();
             // this.scroll_handle().content_size()
             // println!("viewport bounds: {}", bounds);
             // this.scro
-
         });
-
-    }).ok();
+    })
+    .ok();
 }
 fn scroll_down(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
     this.update(cx, |this, cx| {
@@ -1591,21 +1663,24 @@ fn scroll_down(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
             // each elem is approx 15px
             let offset = this.scroll_handle().offset().y;
             let total = this.delegate().matched_items.len();
-            this.scroll_handle().set_offset(Point::new(Pixels::ZERO,offset - bounds));
+            this.scroll_handle()
+                .set_offset(Point::new(Pixels::ZERO, offset - bounds));
             cx.notify();
             // this.scroll_handle().content_size()
             // println!("viewport bounds: {}", bounds);
             // this.scro
-
         });
         // let half_height = this.file_list.viewport_bounds().size.height * 0.5;
         // self.list_state.scroll_by(half_height);
-    }).ok();
+    })
+    .ok();
 }
 fn bookmark(key: &String, this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
     this.update(cx, |this, cx| {
-        this.bookmarks.insert(key.clone(), this.current_directory().clone());
-    }).ok();
+        this.bookmarks
+            .insert(key.clone(), this.current_directory().clone());
+    })
+    .ok();
 }
 
 fn go_to_bookmark(key: &String, this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
@@ -1617,9 +1692,32 @@ fn go_to_bookmark(key: &String, this: &WeakEntity<Weltall>, window: &mut Window,
         } else {
             window.push_notification((NotificationType::Error, "bookmark not found"), cx)
         }
-    }).ok();
+    })
+    .ok();
 }
 
+fn open_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    this.update(cx, |this, cx| {
+        let maybe_file = this.file_list.read_with(cx, |state, _| {
+            state
+                .right_clicked_index()
+                .map(|idx| state.delegate().matched_items[idx.row].clone())
+        });
+        if let Some(f) = maybe_file {
+            let full_path = this.current_directory().join(f.name);
+            let text = full_path.to_str().expect("something");
+            let res = Command::new("handlr").arg("open").arg(text).output();
+
+            match res {
+                Ok(_) => {}
+                Err(_) => {
+                    window.push_notification((NotificationType::Error, "can't execute handlr"), cx)
+                }
+            }
+        }
+    })
+    .ok();
+}
 // fn go_somewhere(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
 //     this.update(cx, |this, cx| {
 //     }).ok();
