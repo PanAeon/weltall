@@ -30,6 +30,7 @@ use gpui_kit::{
     prelude::FluentBuilder,
     *,
 };
+use xdg_mime::SharedMimeInfo;
 use std::{collections::HashMap, fs, os::unix::fs::MetadataExt, process::Command};
 use std::{
     fs::File,
@@ -67,6 +68,7 @@ struct Weltall {
     on_dialog_cancel: fn(&WeakEntity<Weltall>, &mut Window, &mut App) -> (),
     new_file_state: Entity<InputState>,
     bookmarks: HashMap<String, PathBuf>,
+    mime_db: SharedMimeInfo,
     // search_focus: FocusHandle,
     // search_state: Entity<InputState>,
     // focus_handle: FocusHandle
@@ -74,7 +76,6 @@ struct Weltall {
 impl Weltall {
     fn set_active_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<'_, Weltall>) {
         self.current_tab_idx = ix;
-        refresh_file_and_parent_list_strong(self, window, cx);
         // refresh_file_list(&cx.entity().downgrade(), window, cx);
         cx.notify();
     }
@@ -111,9 +112,9 @@ impl Render for Weltall {
                             .child(
                                 TabBar::new("tabs")
                                     .underline()
-                                    .on_click(cx.listener(|this, ix: &usize, window, cx| {
-                                        this.set_active_tab(*ix, window, cx);
-                                    }))
+                                    // .on_click(cx.listener(|this, ix: &usize, window, cx| {
+                                    //     this.set_active_tab(*ix, window, cx);
+                                    // }))
                                     .selected_index(self.current_tab_idx)
                                     .child("1")
                                     .child("2")
@@ -235,7 +236,7 @@ where
     res
 }
 
-fn get_file_items<P>(path: P) -> Vec<FileItem>
+fn get_file_items<P>(path: P, mime_db: &SharedMimeInfo) -> Vec<FileItem>
 where
     P: AsRef<Path>,
 {
@@ -249,19 +250,31 @@ where
         let file_type = if is_dir {
             "".to_string()
         } else {
-            let kind = infer::get_from_path(dir_entry.path()).unwrap_or(None);
-                // .expect("file read successfully");
-            if let Some(kind) = kind {
-               kind.mime_type().to_string().replace('/', "-")
-            } else {
-                let guess = mime_guess::from_path(dir_entry.path());
-                if let Some(mime) =  guess.first() {
-                    mime.to_string()
+            let mime_types = mime_db.get_mime_types_from_file_name(&dir_entry.file_name().to_string_lossy());
+            if let Some(mime) = mime_types.first() {
+                let icon_names = mime_db.lookup_icon_names(mime);
+                if let Some(icon) = icon_names.first() {
+                    icon.clone()
                 } else {
                    "text-x-generic".to_string()
                 }
-                
+            } else {
+                "text-x-generic".to_string()
             }
+            // mime_db.guess_mime_type().path(dir_entry.path());
+            // let kind = infer::get_from_path(dir_entry.path()).unwrap_or(None);
+            //     // .expect("file read successfully");
+            // if let Some(kind) = kind {
+            //    kind.mime_type().to_string().replace('/', "-")
+            // } else {
+            //     let guess = mime_guess::from_path(dir_entry.path());
+            //     if let Some(mime) =  guess.first() {
+            //         mime.to_string()
+            //     } else {
+            //        "text-x-generic".to_string()
+            //     }
+            //     
+            // }
         };
         // println!(">> {} - {}", dir_entry.path().to_str().unwrap_or(""), file_type);
         res.push(FileItem {
@@ -321,10 +334,11 @@ fn main() {
                     items: get_parent_entries(&parent_directory),
                     selected_index: None,
                 };
+                let mime_db = SharedMimeInfo::new();
                 let list_state = cx.new(|cx| ListState::new(delegate, window, cx));
                 let fl_delegate = FileListDelegate {
-                    _items: get_file_items(&current_directory),
-                    matched_items: get_file_items(&current_directory),
+                    _items: get_file_items(&current_directory, &mime_db),
+                    matched_items: get_file_items(&current_directory, &mime_db),
                     selected_index: None,
                 };
                 let fl_state = cx.new(|cx| ListState::new(fl_delegate, window, cx).multiple(true)); // searchable..
@@ -350,6 +364,7 @@ fn main() {
                     },
                 ];
 
+
                 // let search_focus = cx.focus_handle().tab_stop(true);
                 let view = cx.new(|_| Weltall {
                     show_parent: true,
@@ -365,6 +380,7 @@ fn main() {
                     new_file_state,
                     yank_buffer: vec![],
                     bookmarks: HashMap::new(),
+                    mime_db,
                     tabs, // search_focus,
                           // search_state,
                           // focus_handle: FocusHandle::ne(&self, other)
@@ -520,6 +536,7 @@ fn main() {
                                 weltall.update(cx, |this, cx| {
                                     this.set_active_tab(0, window, cx);
                                 });
+                                refresh_file_and_parent_list(&weak_weltall, window, cx);
                                 cx.stop_propagation();
                             } else if event.keystroke.key == "2"
                                 && event.keystroke.modifiers.control
@@ -528,6 +545,7 @@ fn main() {
                                 weltall.update(cx, |this, cx| {
                                     this.set_active_tab(1, window, cx);
                                 });
+                                refresh_file_and_parent_list(&weak_weltall, window, cx);
                                 cx.stop_propagation();
                             } else if event.keystroke.key == "3"
                                 && event.keystroke.modifiers.control
@@ -536,6 +554,7 @@ fn main() {
                                 weltall.update(cx, |this, cx| {
                                     this.set_active_tab(2, window, cx);
                                 });
+                                refresh_file_and_parent_list(&weak_weltall, window, cx);
                                 cx.stop_propagation();
                             } else if event.keystroke.key == "4"
                                 && event.keystroke.modifiers.control
@@ -544,6 +563,7 @@ fn main() {
                                 weltall.update(cx, |this, cx| {
                                     this.set_active_tab(3, window, cx);
                                 });
+                                refresh_file_and_parent_list(&weak_weltall, window, cx);
                                 cx.stop_propagation();
                             } else if event.keystroke.key == "5"
                                 && event.keystroke.modifiers.control
@@ -552,6 +572,7 @@ fn main() {
                                 weltall.update(cx, |this, cx| {
                                     this.set_active_tab(4, window, cx);
                                 });
+                                refresh_file_and_parent_list(&weak_weltall, window, cx);
                                 cx.stop_propagation();
                             }
                         }
@@ -660,7 +681,7 @@ fn go_back(weak_weltall: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App
             let prev_dir = prev_dir.to_str().expect("ok").to_string();
             if state.current_directory_mut().pop() {
                 let current_path = state.current_directory().clone();
-                cx.spawn_in(window, async move |_this, cx| {
+                cx.spawn_in(window, async move |this, cx| {
                     let mut parent_directory = current_path.clone();
                     if parent_directory.pop() {
                         let xs = get_parent_entries(&parent_directory);
@@ -674,7 +695,9 @@ fn go_back(weak_weltall: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App
                             cx.notify();
                         });
                     }
-                    let xs = get_file_items(&current_path);
+                    let xs = this.read_with(cx, |this, _cx| {
+                       get_file_items(&current_path, &this.mime_db)
+                    }).expect("Ok");
                     file_list
                         .update_in(cx, |state, window, cx| {
                             state.delegate_mut()._items = xs;
@@ -735,14 +758,17 @@ fn go_forward(weak_weltall: &WeakEntity<Weltall>, window: &mut Window, cx: &mut 
                 let parent_directory = this.current_directory().clone();
                 this.current_directory_mut().push(dir.name);
                 let current_path = this.current_directory().clone();
-                cx.spawn_in(window, async move |_this, cx| {
+                cx.spawn_in(window, async move |this, cx| {
                     // let mut parent_directory = current_path.clone();
                     let xs = get_parent_entries(&parent_directory);
                     parent_directory_list.update(cx, |state, cx| {
                         state.delegate_mut().items = xs;
                         cx.notify();
                     });
-                    let xs = get_file_items(&current_path);
+                    let xs = this.read_with(cx, |this, _cx| {
+                       get_file_items(&current_path, &this.mime_db)
+                    }).expect("Ok");
+                    // let xs = get_file_items(&current_path);
                     file_list
                         .update_in(cx, |state, window, cx| {
                             state.delegate_mut()._items = xs;
@@ -1297,7 +1323,9 @@ fn cancel_dialog(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) 
 //                 })
 //                 .detach();
 // }
-fn refresh_file_and_parent_list_strong(this: &Weltall, window: &mut Window, cx: &mut App) {
+fn refresh_file_and_parent_list(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    this
+        .update(cx, |this, cx| {
     let file_list = this.file_list.clone();
     let parent_directory_list = this.parent_directory_list.clone();
 
@@ -1307,13 +1335,16 @@ fn refresh_file_and_parent_list_strong(this: &Weltall, window: &mut Window, cx: 
     file_list.update(cx, |state, cx| {
         state.set_right_clicked_index(None, window, cx);
     });
-    cx.spawn(async move |cx| {
+    cx.spawn(async move |this, cx| {
         let xs = get_parent_entries(&parent_directory);
         parent_directory_list.update(cx, |state, cx| {
             state.delegate_mut().items = xs;
             cx.notify();
         });
-        let xs = get_file_items(&current_path);
+                    let xs = this.read_with(cx, |this, _cx| {
+                       get_file_items(&current_path, &this.mime_db)
+                    }).expect("Ok");
+        // let xs = get_file_items(&current_path, &this.mime_db);
         file_list.update(cx, |state, cx| {
             state.delegate_mut()._items = xs;
             state.delegate_mut().clone_items();
@@ -1321,6 +1352,7 @@ fn refresh_file_and_parent_list_strong(this: &Weltall, window: &mut Window, cx: 
         })
     })
     .detach();
+        });
 }
 fn refresh_file_list(weak_weltall: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
     weak_weltall
@@ -1328,8 +1360,11 @@ fn refresh_file_list(weak_weltall: &WeakEntity<Weltall>, window: &mut Window, cx
             let file_list = this.file_list.clone();
 
             let current_path = this.current_directory().clone();
-            cx.spawn_in(window, async move |_this, cx| {
-                let xs = get_file_items(&current_path);
+            cx.spawn_in(window, async move |this, cx| {
+                    let xs = this.read_with(cx, |this, _cx| {
+                       get_file_items(&current_path, &this.mime_db)
+                    }).expect("Ok");
+                // let xs = get_file_items(&current_path);
                 file_list
                     .update_in(cx, |state, window, cx| {
                         state.delegate_mut()._items = xs;
@@ -1703,13 +1738,13 @@ fn go_to_bookmark(key: &String, this: &WeakEntity<Weltall>, window: &mut Window,
     this.update(cx, |this, cx| {
         if let Some(path) = this.bookmarks.get(key) {
             *this.current_directory_mut() = path.clone();
-            refresh_file_and_parent_list_strong(this, window, cx);
             // window.push_notification((NotificationType::Info, "bookmark not found"), cx)
         } else {
             window.push_notification((NotificationType::Error, "bookmark not found"), cx)
         }
     })
     .ok();
+            refresh_file_and_parent_list(this, window, cx);
 }
 
 fn open_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
