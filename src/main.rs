@@ -3,29 +3,23 @@ use crate::{
     file_list::{FileItem, FileListDelegate},
 };
 use gpui_kit::{
-    Entity, Role,
+    Entity,
     assets::IconName,
     base::{
-        IndexPath, ScrollbarHandle, Tabs, h_flex,
-        input::{InputBaseState, InputMode, InputState},
+        IndexPath, ScrollbarHandle, h_flex,
+        input::{InputState},
         v_flex,
     },
     component::{
-        Icon, Root, Sizable, Theme, ThemeMode, ThemeRegistry, TitleBar, WindowExt,
-        breadcrumb::Breadcrumb,
+        Root, Sizable, Theme, ThemeRegistry, TitleBar, WindowExt,
         button::{Button, ButtonVariants},
         input::Input,
         kbd::Kbd,
-        label::Label,
         list::{List, ListState},
         notification::NotificationType,
         separator::Separator,
         status_bar::StatusBar,
         tab::{Tab, TabBar},
-        table::{
-            Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader,
-            TableRow,
-        },
     },
     prelude::FluentBuilder,
     *,
@@ -53,7 +47,6 @@ struct TabState {
 }
 struct Weltall {
     show_parent: bool,
-    show_help: bool,
     show_search: bool,
     in_dialog: bool,
     current_tab_idx: usize,
@@ -72,7 +65,7 @@ struct Weltall {
     // focus_handle: FocusHandle
 }
 impl Weltall {
-    fn set_active_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<'_, Weltall>) {
+    fn set_active_tab(&mut self, ix: usize, _window: &mut Window, cx: &mut Context<'_, Weltall>) {
         self.current_tab_idx = ix;
         // refresh_file_and_parent_list_strong(self, window, cx);
         // refresh_file_list(&cx.entity().downgrade(), window, cx);
@@ -113,7 +106,6 @@ impl Render for Weltall {
                                 TabBar::new("tabs")
                                     .underline()
                                     .on_click(move |ix, window, cx| {
-                                        
                                         cx.update_entity(&weltall, |this, cx|{
                                             this.set_active_tab(*ix, window, cx);
                                         });
@@ -129,7 +121,7 @@ impl Render for Weltall {
                                     //     // refresh_file_and_parent_list(&weltall, window, cx);
                                     // }))
                                     .selected_index(self.current_tab_idx)
-                                    .child("1")
+                                    .child(Tab::new().child("1"))
                                     .child("2")
                                     .child("3")
                                     .child("4")
@@ -347,7 +339,6 @@ fn main() {
                 // let search_focus = cx.focus_handle().tab_stop(true);
                 let view = cx.new(|_| Weltall {
                     show_parent: true,
-                    show_help: false,
                     show_search: false,
                     in_dialog: false,
                     kbd_state: KbdState::Normal,
@@ -1069,7 +1060,7 @@ fn rename_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
                 .right_clicked_index()
                 .map(|ix| (ix.row, state.delegate().matched_items[ix.row].name.clone()))
         });
-        let Some((ix, current_name)) = maybe_ix else {
+        let Some((_ix, current_name)) = maybe_ix else {
             return;
         };
         this.new_file_state.update(cx, |entity, cx| {
@@ -1657,13 +1648,13 @@ fn copy_name(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
     .ok();
 }
 
-fn scroll_up(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+fn scroll_up(this: &WeakEntity<Weltall>, _window: &mut Window, cx: &mut App) {
     this.update(cx, |this, cx| {
         this.file_list.update(cx, |this, cx| {
             let bounds = this.scroll_handle().viewport_bounds().size.height * 0.5;
             // each elem is approx 15px
             let offset = this.scroll_handle().offset().y;
-            let total = this.delegate().matched_items.len();
+            // let total = this.delegate().matched_items.len();
             this.scroll_handle()
                 .set_offset(Point::new(Pixels::ZERO, offset + bounds));
             cx.notify();
@@ -1674,13 +1665,13 @@ fn scroll_up(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
     })
     .ok();
 }
-fn scroll_down(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+fn scroll_down(this: &WeakEntity<Weltall>, _window: &mut Window, cx: &mut App) {
     this.update(cx, |this, cx| {
         this.file_list.update(cx, |this, cx| {
             let bounds = this.scroll_handle().viewport_bounds().size.height * 0.5;
             // each elem is approx 15px
             let offset = this.scroll_handle().offset().y;
-            let total = this.delegate().matched_items.len();
+            // let total = this.delegate().matched_items.len();
             this.scroll_handle()
                 .set_offset(Point::new(Pixels::ZERO, offset - bounds));
             cx.notify();
@@ -1693,8 +1684,8 @@ fn scroll_down(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
     })
     .ok();
 }
-fn bookmark(key: &String, this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
-    this.update(cx, |this, cx| {
+fn bookmark(key: &String, this: &WeakEntity<Weltall>, _window: &mut Window, cx: &mut App) {
+    this.update(cx, |this, _cx| {
         this.bookmarks
             .insert(key.clone(), this.current_directory().clone());
     })
@@ -1709,6 +1700,7 @@ fn go_to_bookmark(key: &String, this: &WeakEntity<Weltall>, window: &mut Window,
         } else {
             window.push_notification((NotificationType::Error, "bookmark not found"), cx)
         }
+        cx.notify();
     })
     .ok();
     refresh_file_and_parent_list(this, window, cx);
