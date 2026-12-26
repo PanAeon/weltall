@@ -279,7 +279,8 @@ fn main() {
             // Theme::change(ThemeMode::Dark, None, cx);
             // cx.refresh_windows();
 
-            let target = SharedString::from("Tokyo Night");
+            // let target = SharedString::from("Tokyo Night");
+            let target = SharedString::from("Catppuccin Mocha");
             let _ = ThemeRegistry::watch_dir("./themes".into(), cx, move |cx| {
                 if let Some(cfg) = ThemeRegistry::global(cx).themes().get(&target).cloned() {
                     Theme::update(cx, |t| t.apply_config(&cfg));
