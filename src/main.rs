@@ -74,7 +74,7 @@ struct Weltall {
 impl Weltall {
     fn set_active_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<'_, Weltall>) {
         self.current_tab_idx = ix;
-        refresh_file_and_parent_list_strong(self, window, cx);
+        // refresh_file_and_parent_list_strong(self, window, cx);
         // refresh_file_list(&cx.entity().downgrade(), window, cx);
         cx.notify();
     }
@@ -89,6 +89,7 @@ impl Weltall {
 
 impl Render for Weltall {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let weltall = cx.entity();
         v_flex()
             .id("weltall")
             // .track_focus(&self.focus_handle)
@@ -111,9 +112,22 @@ impl Render for Weltall {
                             .child(
                                 TabBar::new("tabs")
                                     .underline()
-                                    .on_click(cx.listener(|this, ix: &usize, window, cx| {
-                                        this.set_active_tab(*ix, window, cx);
-                                    }))
+                                    .on_click(move |ix, window, cx| {
+                                        
+                                        cx.update_entity(&weltall, |this, cx|{
+                                            this.set_active_tab(*ix, window, cx);
+                                        });
+                                        let weltall = weltall.downgrade();
+                                        refresh_file_and_parent_list(&weltall, window, cx);
+                                        // cx.update_entity(handle, update)
+                                        // cx.update_entity(, update)
+                                    })
+                                    // .on_click(cx.listener(|this, ix: &usize, window, cx| {
+                                    //     this.set_active_tab(*ix, window, cx);
+                                    //     // let weltall = cx.entity();
+                                    //     // let weltall = weltall.downgrade();
+                                    //     // refresh_file_and_parent_list(&weltall, window, cx);
+                                    // }))
                                     .selected_index(self.current_tab_idx)
                                     .child("1")
                                     .child("2")
@@ -500,6 +514,8 @@ fn main() {
                                 weltall.update(cx, |this, cx| {
                                     this.set_active_tab(0, window, cx);
                                 });
+                                refresh_file_and_parent_list(&weak_weltall, window, cx);
+
                                 cx.stop_propagation();
                             } else if event.keystroke.key == "2"
                                 && event.keystroke.modifiers.control
@@ -508,6 +524,7 @@ fn main() {
                                 weltall.update(cx, |this, cx| {
                                     this.set_active_tab(1, window, cx);
                                 });
+                                refresh_file_and_parent_list(&weak_weltall, window, cx);
                                 cx.stop_propagation();
                             } else if event.keystroke.key == "3"
                                 && event.keystroke.modifiers.control
@@ -516,6 +533,7 @@ fn main() {
                                 weltall.update(cx, |this, cx| {
                                     this.set_active_tab(2, window, cx);
                                 });
+                                refresh_file_and_parent_list(&weak_weltall, window, cx);
                                 cx.stop_propagation();
                             } else if event.keystroke.key == "4"
                                 && event.keystroke.modifiers.control
@@ -524,6 +542,7 @@ fn main() {
                                 weltall.update(cx, |this, cx| {
                                     this.set_active_tab(3, window, cx);
                                 });
+                                refresh_file_and_parent_list(&weak_weltall, window, cx);
                                 cx.stop_propagation();
                             } else if event.keystroke.key == "5"
                                 && event.keystroke.modifiers.control
@@ -532,6 +551,7 @@ fn main() {
                                 weltall.update(cx, |this, cx| {
                                     this.set_active_tab(4, window, cx);
                                 });
+                                refresh_file_and_parent_list(&weak_weltall, window, cx);
                                 cx.stop_propagation();
                             }
                         }
@@ -845,18 +865,14 @@ fn commit_search(this: &WeakEntity<Weltall>, _window: &mut Window, cx: &mut App)
 fn show_help(_this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
     window.open_dialog(cx, move |dialog, _, _| {
         dialog.child(
-            div()
-                .flex()
-                .flex_row()
-                .size_full()
-                .gap_4()
-                .child(
-                    div()
-                      .flex_1()
-                      .gap_2()
-                      .w_0()
-                      .child("Navigation")
-                      .child(h_flex()
+            div().flex().flex_row().size_full().gap_4().child(
+                div()
+                    .flex_1()
+                    .gap_2()
+                    .w_0()
+                    .child("Navigation")
+                    .child(
+                        h_flex()
                             .gap_2()
                             .text_sm()
                             .child(Kbd::new(Keystroke {
@@ -879,9 +895,10 @@ fn show_help(_this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
                                 key: "l".to_string(),
                                 key_char: None,
                             }))
-                            .child("left,down,up,right")
-                        )
-                      .child(h_flex()
+                            .child("left,down,up,right"),
+                    )
+                    .child(
+                        h_flex()
                             .gap_2()
                             .text_sm()
                             .child(Kbd::new(Keystroke {
@@ -889,13 +906,12 @@ fn show_help(_this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
                                 key: "enter".to_string(),
                                 key_char: None,
                             }))
-                            .child("Open file")
-                        )
-                )
-                // .child(div()
-                //    .flex_1()
-                //    .w_0()
-                //    .child("Right column")),
+                            .child("Open file"),
+                    ),
+            ), // .child(div()
+               //    .flex_1()
+               //    .w_0()
+               //    .child("Right column")),
         )
     });
     // weak_weltall.update(cx, |this, cx| {
@@ -1281,30 +1297,32 @@ fn cancel_dialog(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) 
 //                 })
 //                 .detach();
 // }
-fn refresh_file_and_parent_list_strong(this: &Weltall, window: &mut Window, cx: &mut App) {
-    let file_list = this.file_list.clone();
-    let parent_directory_list = this.parent_directory_list.clone();
+fn refresh_file_and_parent_list(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
+    this.update(cx, |this, cx| {
+        let file_list = this.file_list.clone();
+        let parent_directory_list = this.parent_directory_list.clone();
 
-    let current_path = this.current_directory().clone();
-    let mut parent_directory = this.current_directory().clone();
-    parent_directory.pop();
-    file_list.update(cx, |state, cx| {
-        state.set_right_clicked_index(None, window, cx);
-    });
-    cx.spawn(async move |cx| {
-        let xs = get_parent_entries(&parent_directory);
-        parent_directory_list.update(cx, |state, cx| {
-            state.delegate_mut().items = xs;
-            cx.notify();
-        });
-        let xs = get_file_items(&current_path);
+        let current_path = this.current_directory().clone();
+        let mut parent_directory = this.current_directory().clone();
+        parent_directory.pop();
         file_list.update(cx, |state, cx| {
-            state.delegate_mut()._items = xs;
-            state.delegate_mut().clone_items();
-            cx.notify();
+            state.set_right_clicked_index(None, window, cx);
+        });
+        cx.spawn(async move |_this, cx| {
+            let xs = get_parent_entries(&parent_directory);
+            parent_directory_list.update(cx, |state, cx| {
+                state.delegate_mut().items = xs;
+                cx.notify();
+            });
+            let xs = get_file_items(&current_path);
+            file_list.update(cx, |state, cx| {
+                state.delegate_mut()._items = xs;
+                state.delegate_mut().clone_items();
+                cx.notify();
+            })
         })
-    })
-    .detach();
+        .detach();
+    }).ok();
 }
 fn refresh_file_list(weak_weltall: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
     weak_weltall
@@ -1687,13 +1705,13 @@ fn go_to_bookmark(key: &String, this: &WeakEntity<Weltall>, window: &mut Window,
     this.update(cx, |this, cx| {
         if let Some(path) = this.bookmarks.get(key) {
             *this.current_directory_mut() = path.clone();
-            refresh_file_and_parent_list_strong(this, window, cx);
             // window.push_notification((NotificationType::Info, "bookmark not found"), cx)
         } else {
             window.push_notification((NotificationType::Error, "bookmark not found"), cx)
         }
     })
     .ok();
+    refresh_file_and_parent_list(this, window, cx);
 }
 
 fn open_file(this: &WeakEntity<Weltall>, window: &mut Window, cx: &mut App) {
